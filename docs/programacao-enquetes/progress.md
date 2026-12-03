@@ -30,3 +30,10 @@
 - API commit 1b8c6d5 em Production READY (9559w9vQEaTTByFDsEo1wP1241zm). Titular confirmou explicitamente a publicacao e a grade oficial foi publicada pela interface autenticada na revisao 10, namespace production/radio-88: 11 programas, 37 horarios e seis capas com imageEdgeColor.
 - Institucional oficial conferido com Temperatura Gospel: borda #FFB900, fundo derivado e altura 370px. Mini player preserva a logo colorida da radio. Nenhuma enquete foi reaberta, nenhuma resposta/cadastro foi criado e nenhuma escrita/exclusao foi feita no Google Agenda.
 - Backup Neon br-winter-flower-axotspub preservado; credencial temporaria de banco removida apos migracao/backfill. Retorno a API anterior exige preservar o parser compativel com imageEdgeColor ou republicar previamente um snapshot no formato antigo; nao remover a coluna/migracao para reverter a interface.
+
+## 03/12/2026 - Correcao de reconexao OAuth do Google Calendar (Plano 023)
+
+- Diagnostico em Production: API e cron ativos; cron registrava `CALENDAR_RECONNECT_REQUIRED`. O painel iniciava OAuth (POST 200), mas fechava o popup ao observar `connected: true` de uma conexao antiga, sem aguardar o callback da nova autorizacao.
+- Correcao isolada na branch `codex/plan023-calendar-reliability`: o popup so e considerado concluido quando `connectedAt` muda em relacao ao valor observado antes do fluxo OAuth. O escopo permanece somente leitura e nenhuma escrita/exclusao e feita no Google Calendar.
+- Teste de regressao comprova que a conexao antiga nao encerra o popup e que uma nova conexao encerra; teste direcionado (4 testes) e build do painel aprovados. Suíte completa, lint e validacao visual da Preview pendentes antes de promover a correcao.
+- Nenhuma reconexao ou sincronizacao real foi considerada concluida nesta etapa. Depois de validar a Preview, publicar somente a correcao do painel autorizada e repetir OAuth + sincronizacao controlada em Production.

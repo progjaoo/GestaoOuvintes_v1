@@ -35,3 +35,11 @@ Titular autorizou as mesmas contas administrativas de Production na Preview. Cri
 - JWT e segredo de hash IP sao exclusivos da Preview. Calendar/Cron e publicacoes permanecem desabilitados nesta branch.
 - Erro de inicializacao identificado nos logs: configuracao parcial do Resend herdada. Trio de variaveis configurado somente para `codex/plan023-calendar-reliability`, usando remetente autorizado e URL desta Preview. Nenhum email foi disparado nesta verificacao.
 - Validacao de runtime e login ainda pendente apos o redeploy.
+
+### Runtime verificado
+
+API deploy `GGhS9M6aUeFecs2p8XusU5iaFWDL` Ready; health HTTP 200. Formulario no BrowserOS alcancou esta API (preflight 204, credenciais invalidas para usuario inexistente). Autenticacao real depende de o responsavel informar a senha atual diretamente no navegador. Calendar/Cron permanecem desabilitados; nao confundir esta verificacao de acesso com homologacao OAuth.
+
+### Login real confirmado
+
+O responsavel entrou com sua senha de producao diretamente no BrowserOS. Sessao autenticada observada em `/enquetes/calendario`. Integracao Calendar ainda desabilitada nesta branch: calendario retorna `Rota nao encontrada`; sincronizacao real pendente de habilitacao e autorizacao isoladas. Producao permanece inalterada.

@@ -30,6 +30,7 @@ const source = {
 let currentSource: typeof source | null;
 let requests: { path: string; method: string; body?: Record<string, unknown> }[];
 let stagedItems: unknown[];
+let oauthConnectedAt: string | null;
 
 function open() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -41,12 +42,14 @@ beforeEach(() => {
   currentSource = structuredClone(source);
   requests = [];
   stagedItems = [];
+  oauthConnectedAt = "2026-11-16T12:00:00.000Z";
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
     requests.push({ path: url.pathname, method, body });
-    if (url.pathname.endsWith("/status")) return Response.json({ connected: true, readOnly: true, scopes: ["https://www.googleapis.com/auth/calendar.events.readonly"], connectedAt: "2026-11-16T12:00:00.000Z" });
+    if (url.pathname.endsWith("/status")) return Response.json({ connected: Boolean(oauthConnectedAt), readOnly: true, scopes: ["https://www.googleapis.com/auth/calendar.events.readonly"], connectedAt: oauthConnectedAt });
+    if (url.pathname.endsWith("/oauth/start")) return Response.json({ authorizationUrl: "https://accounts.google.com/o/oauth2/auth" });
     if (url.pathname.endsWith("/programs")) return Response.json(programs);
     if (url.pathname.endsWith("/sources") && method === "GET") return Response.json(currentSource ? [currentSource] : []);
     if (url.pathname.endsWith("/sources") && method === "POST") {
@@ -69,6 +72,22 @@ describe("Integração da Agenda Google", () => {
     expect(openTab).toHaveBeenCalledWith("about:blank", "_blank");
     expect(requests.some((request) => request.path.endsWith("/oauth/start"))).toBe(false);
   });
+
+  it("mantém o popup aberto até a nova autorização substituir a conexão antiga", async () => {
+    const popup = { closed: false, location: { href: "about:blank" }, close: vi.fn() } as unknown as Window;
+    vi.spyOn(window, "open").mockReturnValue(popup);
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconectar conta" }));
+
+    await waitFor(() => expect(requests.some((request) => request.path.endsWith("/oauth/start"))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 2600));
+    expect(popup.close).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Interromper verificação" })).toBeVisible();
+
+    oauthConnectedAt = "2026-12-03T16:20:00.000Z";
+    await new Promise((resolve) => setTimeout(resolve, 2600));
+    await waitFor(() => expect(popup.close).toHaveBeenCalledOnce());
+  }, 10_000);
 
   it("usa Bom Dia 88 como padrão ao configurar a agenda, sem enviar alterações ao Google", async () => {
     currentSource = null;

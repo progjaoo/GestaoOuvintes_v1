@@ -94,6 +94,7 @@ export function CalendarIntegrationPage() {
   } | null>(null);
   const popupRef = useRef<Window | null>(null);
   const oauthFlowActive = useRef(false);
+  const oauthBaselineConnectedAt = useRef<string | null>(null);
 
   const statusQuery = useQuery({
     queryKey: ["calendar-integration", "oauth-status"],
@@ -159,7 +160,10 @@ export function CalendarIntegrationPage() {
         try {
           const status = await api.getCalendarOAuthStatus();
           queryClient.setQueryData(["calendar-integration", "oauth-status"], status);
-          if (status.connected) {
+          const connectionWasUpdated = Boolean(
+            status.connected && status.connectedAt && status.connectedAt !== oauthBaselineConnectedAt.current,
+          );
+          if (connectionWasUpdated) {
             oauthFlowActive.current = false;
             setConnecting(false);
             toast.success("Conta Google conectada. A agenda permanece somente para leitura.");
@@ -257,6 +261,7 @@ export function CalendarIntegrationPage() {
       return;
     }
     popupRef.current = popup;
+    oauthBaselineConnectedAt.current = statusQuery.data?.connectedAt ?? null;
     oauthFlowActive.current = true;
     setConnecting(true);
     connectMutation.mutate();
