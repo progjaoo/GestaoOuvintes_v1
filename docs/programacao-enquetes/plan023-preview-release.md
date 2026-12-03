@@ -23,3 +23,7 @@ Titular autorizou somente branch e Preview. Nao fazer merge, migracao Production
 A Preview deve usar banco isolado; nenhuma variavel/token de Production deve ser copiado. Credenciais Preview existentes estao restritas a outra branch no Vercel e devem ser verificadas antes de homologacao funcional.
 Migration nao roda no build nem no startup. Aplicar 0040 somente no banco Preview confirmado, com backup/aceite apropriado. Nao chamar deploy Ready de integracao funcional.
 Rollback de codigo preserva coluna/migration e todos os votos/eventos. Nenhuma escrita/exclusao Calendar e permitida.
+
+## Acesso Preview - 03/12/2026
+
+Titular autorizou as mesmas contas administrativas de Production na Preview. Criada branch Neon isolada plan023-calendar-preview-20261203 (br-holy-wildflower-bdyxu6n9), a partir da Preview anterior, sem copiar banco de Production. Migrations 0030/0040 aplicadas apenas nessa copia. Tres identidades ativas sincronizadas somente por leitura da origem: hashes de senha preservados e conferidos, sem sessoes ou tokens de Production. Segredos JWT/IP proprios da nova branch. Flags de publicacao e automacao desativadas para evitar efeitos externos durante conferencia de acesso.
