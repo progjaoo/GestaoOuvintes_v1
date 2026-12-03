@@ -1,0 +1,25 @@
+# Plano 023 - recorte de Preview
+
+Data: 03/12/2026. Base: cd8f52a9ade2006df9142624e4735e0bbb055e0c.
+
+## Escopo
+
+Somente Calendar API/painel: saude persistida, resultado parcial/410, projecao fonte/enquete separada, reconciliacao futura protegida e controles distintos de leitura local/sync. Inclui apenas a migration aditiva 0040, sem migrations dos Planos 016-019. Institucional e demais evolucoes ficam fora.
+
+## Evidencia operacional
+
+BrowserOS confirmou API Production Ready no commit base acima e Cron ativo a cada cinco minutos. Logs de 03/12 entre 14:55 e 15:20 UTC mostram CALENDAR_RECONNECT_REQUIRED em todas as tentativas. Portanto o Cron executa, mas a credencial atual precisa de reautorizacao. Nao atribuir automaticamente a Testing sem conferir o projeto OAuth correspondente ao clientId configurado; o projeto institucional inicialmente consultado nao contem esse cliente.
+
+## Verificacao do recorte
+
+- Postgres Docker efemero em rede interna: migrations 0001-0030 existentes e 0040, runner duas vezes, suite Calendar 5 arquivos/77 testes; typecheck e build API.
+- Novos testes unitarios health/outcome/reconciliacao: 3 arquivos/22 testes.
+- Painel Calendar: 2 arquivos/10 testes e build.
+- Nenhuma dependencia dos planos de sorteios/Commercial nova foi copiada.
+
+## Gates
+
+Titular autorizou somente branch e Preview. Nao fazer merge, migracao Production, reautorizacao ou sync real sem continuar apos conferência.
+A Preview deve usar banco isolado; nenhuma variavel/token de Production deve ser copiado. Credenciais Preview existentes estao restritas a outra branch no Vercel e devem ser verificadas antes de homologacao funcional.
+Migration nao roda no build nem no startup. Aplicar 0040 somente no banco Preview confirmado, com backup/aceite apropriado. Nao chamar deploy Ready de integracao funcional.
+Rollback de codigo preserva coluna/migration e todos os votos/eventos. Nenhuma escrita/exclusao Calendar e permitida.

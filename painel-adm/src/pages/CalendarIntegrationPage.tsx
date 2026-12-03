@@ -318,6 +318,14 @@ export function CalendarIntegrationPage() {
                     {statusQuery.data.connected ? <><CheckCircle2 className="size-4 text-emerald-600" /> Conectada · somente leitura</> : <><LockKeyhole className="size-4 text-muted-foreground" /> Ainda não conectada</>}
                   </p>
                 )}
+                {canManage && statusQuery.data?.health?.connectionState === "reconnect_required" && (
+                  <p className="mt-2 text-sm text-destructive" role="alert">O Google recusou a renovação da autorização. Reconecte a conta antes da próxima leitura.</p>
+                )}
+                {canManage && statusQuery.data?.health && (
+                  <p className="mt-1 text-xs text-muted-foreground" role="status">
+                    Estado da leitura: {statusQuery.data.health.syncState.replaceAll("_", " ")} · Último sucesso: {formatDate(statusQuery.data.health.lastSuccessfulReadAt)}
+                  </p>
+                )}
                 {canManage && statusQuery.isError && <p className="mt-2 text-sm text-destructive" role="alert">{statusQuery.error.message} Verifique se a integração está habilitada neste ambiente.</p>}
               </div>
             </div>
@@ -405,7 +413,7 @@ export function CalendarIntegrationPage() {
                 </FieldGroup>
 
                 <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-xs text-muted-foreground">Somente eventos da agenda fixa 88 - ENQUETE são consultados. A automação do serviço sincroniza em segundo plano quando habilitada; também é possível iniciar uma sincronização manual.</p>
+                  <p className="text-xs text-muted-foreground">Somente eventos da agenda fixa 88 - ENQUETE são consultados. A fonte ativa não garante que a última leitura ou aplicação tenha sido concluída.</p>
                   <div className="flex flex-wrap gap-2">
                     {canRead && configChanged && !selectedSource.active && (
                       <Button variant="outline" onClick={() => configureMutation.mutate()} disabled={configureMutation.isPending || !defaultProgramId || allowedProgramIds.length === 0}>

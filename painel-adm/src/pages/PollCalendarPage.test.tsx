@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PollCalendarPage } from "./PollCalendarPage";
 
 const auth = vi.hoisted(() => ({ user: { permissions: ["calendar_integration.read", "poll.read", "poll.manage"] } }));
-const calendarApi = vi.hoisted(() => ({ listPollCalendar: vi.fn() }));
+const calendarApi = vi.hoisted(() => ({ listPollCalendar: vi.fn(), listCalendarSources: vi.fn(), syncCalendarSource: vi.fn() }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => auth }));
 vi.mock("@/services/api", () => ({ api: calendarApi }));
 vi.mock("@/components/layout/AppShell", () => ({
@@ -38,6 +38,8 @@ describe("PollCalendarPage", () => {
   beforeEach(() => {
     auth.user.permissions = ["calendar_integration.read", "poll.read", "poll.manage"];
     calendarApi.listPollCalendar.mockReset().mockResolvedValue(response);
+    calendarApi.listCalendarSources.mockReset().mockResolvedValue([{ id: "source-1", active: true }]);
+    calendarApi.syncCalendarSource.mockReset().mockResolvedValue({ status: "completed", scanned: 1, changed: 1, pending: 0, canceled: 0, skippedPast: 0, publication: { scheduled: 1, alreadyLinked: 0, canceled: 0, needsReview: 0, failed: 0 }, readOnly: true });
   });
 
   it("renders server-provided Google Calendar items and no synthetic fixtures", async () => {
@@ -78,5 +80,24 @@ describe("PollCalendarPage", () => {
     renderCalendar();
     expect(screen.getByText("Sem permissão para consultar a agenda")).toBeVisible();
     await waitFor(() => expect(calendarApi.listPollCalendar).not.toHaveBeenCalled());
+  });
+
+  it("separates local refresh from Google synchronization and requires sync permission", async () => {
+    auth.user.permissions = ["calendar_integration.read", "calendar_integration.sync"];
+    renderCalendar();
+    await screen.findByText("Pergunta real da agenda?");
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar visualização" }));
+    await waitFor(() => expect(calendarApi.listPollCalendar).toHaveBeenCalledTimes(2));
+    expect(calendarApi.syncCalendarSource).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sincronizar Google" }));
+    await waitFor(() => expect(calendarApi.syncCalendarSource).toHaveBeenCalledTimes(1));
+    expect(calendarApi.syncCalendarSource).toHaveBeenCalledWith("source-1");
+  });
+
+  it("does not expose Google synchronization to read-only users", async () => {
+    renderCalendar();
+    await screen.findByText("Pergunta real da agenda?");
+    expect(screen.queryByRole("button", { name: "Sincronizar Google" })).not.toBeInTheDocument();
   });
 });

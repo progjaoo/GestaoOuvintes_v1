@@ -6,6 +6,7 @@ import type { AuthorizationContext } from './authorization-service.js';
 import { pollInput } from '../schemas/poll.js';
 import { decodePollCalendarCursor, encodePollCalendarCursor, type PollCalendarQuery } from '../schemas/poll-calendar.js';
 import type { CalendarPollPreview } from './calendar-poll-parser.js';
+import { deriveCalendarHealth, sanitizeCalendarErrorCode } from './calendar-sync-health.js';
 
 const RADIO = 'radio-88';
 const denied = () => new AppError(403, 'CALENDAR_ACCESS_DENIED', 'Acesso a integracao indisponivel.');
@@ -60,7 +61,9 @@ export function createCalendarPollStaging(db: Pool) {
         COALESCE((SELECT jsonb_agg(jsonb_build_object('id',sp.program_id,'name',allowed.name) ORDER BY allowed.name)
           FROM radio_calendar_source_program sp JOIN radio_program allowed ON (allowed.radio_key,allowed.id)=(sp.radio_key,sp.program_id)
           WHERE sp.radio_key=s.radio_key AND sp.source_id=s.id AND sp.active),'[]'::jsonb) AS "allowedPrograms",
-        (SELECT max(r.finished_at) FROM radio_calendar_sync_run r WHERE r.radio_key=s.radio_key AND r.source_id=s.id AND r.state='completed') AS "lastSyncAt"
+        s.last_attempt_at AS "lastAttemptAt",s.last_successful_read_at AS "lastSuccessfulReadAt",
+        s.last_applied_at AS "lastAppliedAt",s.last_error_code AS "lastErrorCode",s.sync_health_state AS "syncHealthState",
+        s.last_successful_read_at AS "lastSyncAt"
         FROM radio_calendar_source s JOIN radio_program p ON (p.radio_key,p.id)=(s.radio_key,s.program_id)
         WHERE s.radio_key=$1 ORDER BY s.created_at DESC`,[RADIO])).rows);
     },
@@ -112,7 +115,8 @@ export function createCalendarPollStaging(db: Pool) {
       uuid.parse(id);
       return tx(ctx,'calendar_integration.sync',async c => {
         const token = randomUUID();
-        const r = await c.query(`UPDATE radio_calendar_source SET lease_token=$3,lease_until=clock_timestamp()+interval '60 seconds'
+        const r = await c.query(`UPDATE radio_calendar_source SET lease_token=$3,lease_until=clock_timestamp()+interval '60 seconds',
+            last_attempt_at=clock_timestamp(),sync_health_state='running',last_error_code=NULL
           WHERE radio_key=$1 AND id=$2 AND active AND (lease_until IS NULL OR lease_until<=clock_timestamp())
           RETURNING id,calendar_id,program_id,sync_token,parser_revision AS "parserRevision"`,[RADIO,id,token]);
         if (!r.rowCount) throw conflict();
@@ -170,35 +174,40 @@ export function createCalendarPollStaging(db: Pool) {
       });
     },
     // Call only after every page has been staged durably. Failed/incomplete runs retain the old cursor.
-    finish(ctx: AuthorizationContext, sourceId: string, token: string, nextSyncToken: string, parserRevision = 0) {
+    finish(ctx: AuthorizationContext, sourceId: string, token: string, nextSyncToken: string, parserRevision = 0, partial = false) {
       z.string().min(1).max(16000).parse(nextSyncToken);
       z.number().int().min(0).parse(parserRevision);
       return tx(ctx,'calendar_integration.sync',async c => {
         await leased(c,ctx,sourceId,token);
-        await c.query(`UPDATE radio_calendar_sync_run SET state='completed',finished_at=clock_timestamp()
-          WHERE radio_key=$1 AND source_id=$2 AND lease_token=$3 AND state='running'`,[RADIO,sourceId,token]);
-        await c.query(`UPDATE radio_calendar_source SET sync_token=$4,parser_revision=$5,lease_token=NULL,lease_until=NULL
-          WHERE radio_key=$1 AND id=$2 AND lease_token=$3`,[RADIO,sourceId,token,nextSyncToken,parserRevision]);
+        await c.query(`UPDATE radio_calendar_sync_run SET state=CASE WHEN $4 THEN 'partial' ELSE 'completed' END,finished_at=clock_timestamp()
+          WHERE radio_key=$1 AND source_id=$2 AND lease_token=$3 AND state='running'`,[RADIO,sourceId,token,partial]);
+        await c.query(`UPDATE radio_calendar_source SET sync_token=$4,parser_revision=$5,lease_token=NULL,lease_until=NULL,
+            last_successful_read_at=clock_timestamp(),last_applied_at=CASE WHEN $6 THEN last_applied_at ELSE clock_timestamp() END,
+            sync_health_state=CASE WHEN $6 THEN 'partial' ELSE 'completed' END,
+            last_error_code=CASE WHEN $6 THEN 'MATERIALIZATION_PARTIAL' ELSE NULL END
+          WHERE radio_key=$1 AND id=$2 AND lease_token=$3`,[RADIO,sourceId,token,nextSyncToken,parserRevision,partial]);
         await audit(c,ctx,'calendar.sync.complete',sourceId);
       });
     },
     restartFullSync(ctx: AuthorizationContext, sourceId: string, token: string) {
       return tx(ctx,'calendar_integration.sync',async c => {
         await leased(c,ctx,sourceId,token);
-        await c.query(`UPDATE radio_calendar_sync_run SET state='completed',finished_at=clock_timestamp()
+        await c.query(`UPDATE radio_calendar_sync_run SET state='resync_required',finished_at=clock_timestamp()
           WHERE radio_key=$1 AND source_id=$2 AND lease_token=$3 AND state='running'`,[RADIO,sourceId,token]);
-        await c.query(`UPDATE radio_calendar_source SET sync_token=NULL,lease_token=NULL,lease_until=NULL
+        await c.query(`UPDATE radio_calendar_source SET sync_token=NULL,lease_token=NULL,lease_until=NULL,
+            sync_health_state='resync_required',last_error_code='CALENDAR_SYNC_TOKEN_EXPIRED'
           WHERE radio_key=$1 AND id=$2 AND lease_token=$3`,[RADIO,sourceId,token]);
         await audit(c,ctx,'calendar.sync.cursor_reset',sourceId);
       });
     },
-    abort(ctx: AuthorizationContext, sourceId: string, token: string) {
+    abort(ctx: AuthorizationContext, sourceId: string, token: string, errorCode = 'SYNC_FAILED') {
       uuid.parse(sourceId); uuid.parse(token);
+      const safeCode = sanitizeCalendarErrorCode(errorCode);
       return tx(ctx,'calendar_integration.sync',async c => {
-        await c.query(`UPDATE radio_calendar_sync_run SET state='superseded',finished_at=clock_timestamp()
+        await c.query(`UPDATE radio_calendar_sync_run SET state='failed',finished_at=clock_timestamp()
           WHERE radio_key=$1 AND source_id=$2 AND lease_token=$3 AND actor_id=$4 AND state='running'`,[RADIO,sourceId,token,ctx.adminUserId]);
-        await c.query(`UPDATE radio_calendar_source SET lease_token=NULL,lease_until=NULL
-          WHERE radio_key=$1 AND id=$2 AND lease_token=$3`,[RADIO,sourceId,token]);
+        await c.query(`UPDATE radio_calendar_source SET lease_token=NULL,lease_until=NULL,sync_health_state='failed',last_error_code=$4
+          WHERE radio_key=$1 AND id=$2 AND lease_token=$3`,[RADIO,sourceId,token,safeCode]);
         await audit(c,ctx,'calendar.sync.interrupted',sourceId);
       });
     },
@@ -226,9 +235,12 @@ export function createCalendarPollStaging(db: Pool) {
       catch { throw new AppError(400,'CALENDAR_CURSOR_INVALID','Cursor de calendario invalido.'); }
       return tx(ctx,'calendar_integration.read',async c => {
         const sourceStatus = await c.query(`SELECT count(*)::int AS configured,
-            (SELECT max(r.finished_at) FROM radio_calendar_sync_run r JOIN radio_calendar_source ss
-              ON (ss.radio_key,ss.id)=(r.radio_key,r.source_id)
-              WHERE ss.radio_key=$1 AND ss.calendar_id=$2 AND r.state='completed') AS "lastSyncedAt",
+            (SELECT s.last_attempt_at FROM radio_calendar_source s WHERE s.radio_key=$1 AND s.calendar_id=$2 ORDER BY s.created_at DESC LIMIT 1) AS "lastAttemptAt",
+            (SELECT s.last_successful_read_at FROM radio_calendar_source s WHERE s.radio_key=$1 AND s.calendar_id=$2 ORDER BY s.created_at DESC LIMIT 1) AS "lastSuccessfulReadAt",
+            (SELECT s.last_applied_at FROM radio_calendar_source s WHERE s.radio_key=$1 AND s.calendar_id=$2 ORDER BY s.created_at DESC LIMIT 1) AS "lastAppliedAt",
+            (SELECT s.last_error_code FROM radio_calendar_source s WHERE s.radio_key=$1 AND s.calendar_id=$2 ORDER BY s.created_at DESC LIMIT 1) AS "lastErrorCode",
+            (SELECT s.sync_health_state FROM radio_calendar_source s WHERE s.radio_key=$1 AND s.calendar_id=$2 ORDER BY s.created_at DESC LIMIT 1) AS "syncHealthState",
+            (SELECT s.lease_until FROM radio_calendar_source s WHERE s.radio_key=$1 AND s.calendar_id=$2 ORDER BY s.created_at DESC LIMIT 1) AS "leaseUntil",
             EXISTS(SELECT 1 FROM radio_calendar_oauth_connection o WHERE o.radio_key=$1) AS connected
           FROM radio_calendar_source s WHERE s.radio_key=$1 AND s.calendar_id=$2`,[RADIO,allowedCalendarId]);
         const stateExpr = `CASE
@@ -238,15 +250,20 @@ export function createCalendarPollStaging(db: Pool) {
           WHEN p.state IS NOT NULL THEN p.state
           WHEN l.external_state='review' OR st.state='review' THEN 'review'
           ELSE 'invalid' END`;
-        const startDateExpr = `COALESCE(st.event_start_date,(COALESCE(p.starts_at,st.event_starts_at) AT TIME ZONE 'America/Sao_Paulo')::date)`;
+        const startDateExpr = `CASE WHEN st.event_all_day THEN st.event_start_date
+          ELSE (st.event_starts_at AT TIME ZONE 'America/Sao_Paulo')::date END`;
         const rows = await c.query(`WITH base AS (
-            SELECT st.id, COALESCE(st.event_summary,p.question,'Evento sem titulo') AS title,
-              COALESCE(p.program_id,st.event_program_id) AS "programId", COALESCE(pr.name,staged_program.name) AS "programName",
+            SELECT st.id, COALESCE(st.event_summary,'Evento sem titulo') AS title,
+              st.event_program_id AS "programId", staged_program.name AS "programName",
               to_char(${startDateExpr},'YYYY-MM-DD') AS "startDate",
-              to_char(st.event_end_date,'YYYY-MM-DD') AS "endDate",
-              COALESCE(p.starts_at,st.event_starts_at) AS "startsAt",
-              COALESCE(p.ends_at,st.event_ends_at) AS "endsAt",
-              (st.event_all_day AND p.id IS NULL) AS "allDay",
+              to_char(CASE WHEN st.event_all_day THEN st.event_end_date
+                ELSE (st.event_ends_at AT TIME ZONE 'America/Sao_Paulo')::date END,'YYYY-MM-DD') AS "endDate",
+              st.event_starts_at AS "startsAt", st.event_ends_at AS "endsAt",
+              p.starts_at AS "pollStartsAt", p.ends_at AS "pollEndsAt",
+              st.event_all_day AS "allDay",
+              (l.external_state='review' OR (p.id IS NOT NULL AND CASE WHEN st.event_all_day
+                THEN (p.starts_at AT TIME ZONE 'America/Sao_Paulo')::date IS DISTINCT FROM st.event_start_date
+                ELSE p.starts_at IS DISTINCT FROM st.event_starts_at OR p.ends_at IS DISTINCT FROM st.event_ends_at END)) AS divergence,
               st.state AS "importState", ${stateExpr} AS state, st.reason,
               p.id AS "linkedPollId", p.state AS "pollState", st.updated_at AS "updatedAt"
             FROM radio_calendar_event_stage st
@@ -256,17 +273,17 @@ export function createCalendarPollStaging(db: Pool) {
             LEFT JOIN radio_program pr ON (pr.radio_key,pr.id)=(p.radio_key,p.program_id)
             LEFT JOIN radio_program staged_program ON (staged_program.radio_key,staged_program.id)=(st.radio_key,st.event_program_id)
             WHERE st.radio_key=$1 AND s.calendar_id=$2
-              AND (($5::uuid IS NULL) OR COALESCE(p.program_id,st.event_program_id)=$5)
+              AND (($5::uuid IS NULL) OR st.event_program_id=$5)
               AND (($6::text IS NULL) OR ${stateExpr}=$6)
-              AND (($7::text IS NULL) OR COALESCE(st.event_summary,p.question,'') ILIKE '%' || $7 || '%' OR COALESCE(pr.name,staged_program.name,'') ILIKE '%' || $7 || '%')
+              AND (($7::text IS NULL) OR COALESCE(st.event_summary,'') ILIKE '%' || $7 || '%' OR COALESCE(staged_program.name,'') ILIKE '%' || $7 || '%')
               AND (
                 (st.event_all_day AND st.event_start_date IS NOT NULL
                   AND st.event_start_date < $4::date
                   AND COALESCE(st.event_end_date,st.event_start_date+1) > $3::date)
-                OR (NOT st.event_all_day AND COALESCE(p.starts_at,st.event_starts_at) IS NOT NULL
-                  AND COALESCE(p.starts_at,st.event_starts_at) < ($4::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
-                  AND COALESCE(p.ends_at,st.event_ends_at) > ($3::date::timestamp AT TIME ZONE 'America/Sao_Paulo'))
-                OR (st.event_start_date IS NULL AND st.event_starts_at IS NULL AND p.starts_at IS NULL)
+                OR (NOT st.event_all_day AND st.event_starts_at IS NOT NULL
+                  AND st.event_starts_at < ($4::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+                  AND st.event_ends_at > ($3::date::timestamp AT TIME ZONE 'America/Sao_Paulo'))
+                OR (st.event_start_date IS NULL AND st.event_starts_at IS NULL)
               )
           )
           SELECT * FROM base
@@ -287,7 +304,17 @@ export function createCalendarPollStaging(db: Pool) {
           nextCursor:hasMore&&last?encodePollCalendarCursor({id:last.id,startDate:last.startDate}):null,
           from:filter.from,to:filter.to,timezone:'America/Sao_Paulo',readOnly:true,
           configured:Number(sourceStatus.rows[0]?.configured??0)>0,
-          connected:Boolean(sourceStatus.rows[0]?.connected),lastSyncedAt:sourceStatus.rows[0]?.lastSyncedAt??null,
+            connected:Boolean(sourceStatus.rows[0]?.connected),
+            health:deriveCalendarHealth({
+              connected:Boolean(sourceStatus.rows[0]?.connected),
+              syncState:(sourceStatus.rows[0]?.syncHealthState??'never') as 'never'|'running'|'completed'|'partial'|'failed'|'resync_required',
+              lastAttemptAt:sourceStatus.rows[0]?.lastAttemptAt??null,
+              lastSuccessfulReadAt:sourceStatus.rows[0]?.lastSuccessfulReadAt??null,
+              lastAppliedAt:sourceStatus.rows[0]?.lastAppliedAt??null,
+              lastErrorCode:sourceStatus.rows[0]?.lastErrorCode??null,
+              leaseUntil:sourceStatus.rows[0]?.leaseUntil??null,
+            }),
+            lastSyncedAt:sourceStatus.rows[0]?.lastSuccessfulReadAt??null,
         };
       });
     },
