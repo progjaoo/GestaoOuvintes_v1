@@ -27,3 +27,11 @@ Rollback de codigo preserva coluna/migration e todos os votos/eventos. Nenhuma e
 ## Acesso Preview - 03/12/2026
 
 Titular autorizou as mesmas contas administrativas de Production na Preview. Criada branch Neon isolada plan023-calendar-preview-20261203 (br-holy-wildflower-bdyxu6n9), a partir da Preview anterior, sem copiar banco de Production. Migrations 0030/0040 aplicadas apenas nessa copia. Tres identidades ativas sincronizadas somente por leitura da origem: hashes de senha preservados e conferidos, sem sessoes ou tokens de Production. Segredos JWT/IP proprios da nova branch. Flags de publicacao e automacao desativadas para evitar efeitos externos durante conferencia de acesso.
+
+## Acesso administrativo da Preview (2026-12-03)
+
+- Banco isolado na branch Neon `plan023-calendar-preview-20261203`, derivada de outra Preview; nao aponta para producao.
+- Somente as tres identidades administrativas ativas e hashes de senha foram sincronizados, sem sessoes ou tokens de producao. Senhas de producao nao foram alteradas.
+- JWT e segredo de hash IP sao exclusivos da Preview. Calendar/Cron e publicacoes permanecem desabilitados nesta branch.
+- Erro de inicializacao identificado nos logs: configuracao parcial do Resend herdada. Trio de variaveis configurado somente para `codex/plan023-calendar-reliability`, usando remetente autorizado e URL desta Preview. Nenhum email foi disparado nesta verificacao.
+- Validacao de runtime e login ainda pendente apos o redeploy.
