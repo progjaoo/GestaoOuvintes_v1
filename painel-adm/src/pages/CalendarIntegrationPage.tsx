@@ -33,6 +33,23 @@ const calendarPermissionKeys = [
 const noPrograms: CalendarProgram[] = [];
 const noSources: CalendarSource[] = [];
 
+async function getBoundedOAuthStatus(controller: AbortController, timeoutMs: number) {
+  const { signal } = controller;
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(new DOMException("OAuth status request aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    // Bound the wait even if the transport does not settle after abort.
+    return await Promise.race([api.getCalendarOAuthStatus(signal), aborted]);
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 const reasonLabels: Record<CalendarStageReason, string> = {
   INVALID_SOURCE: "A fonte da agenda precisa ser revisada.",
   INVALID_EVENT: "O evento não tem título, data ou horário reconhecido.",
@@ -94,7 +111,11 @@ export function CalendarIntegrationPage() {
   } | null>(null);
   const popupRef = useRef<Window | null>(null);
   const oauthFlowActive = useRef(false);
+  const oauthFlowId = useRef(0);
   const oauthBaselineConnectedAt = useRef<string | null>(null);
+  const oauthDeadline = useRef(0);
+  const oauthStatusController = useRef<AbortController | null>(null);
+  const oauthCleanup = useRef<(() => void) | null>(null);
 
   const statusQuery = useQuery({
     queryKey: ["calendar-integration", "oauth-status"],
@@ -130,8 +151,18 @@ export function CalendarIntegrationPage() {
   });
 
   useEffect(() => {
-    return () => { oauthFlowActive.current = false; };
+    return () => {
+      oauthFlowActive.current = false;
+      oauthCleanup.current?.();
+      oauthCleanup.current = null;
+    };
   }, []);
+
+  function stopOAuthFlow() {
+    oauthFlowActive.current = false;
+    oauthCleanup.current?.();
+    oauthCleanup.current = null;
+  }
 
   const refreshSources = async () => {
     await queryClient.invalidateQueries({ queryKey: ["calendar-integration", "sources"] });
@@ -139,32 +170,31 @@ export function CalendarIntegrationPage() {
   };
 
   const connectMutation = useMutation({
-    mutationFn: api.startCalendarOAuth,
-    onSuccess: async ({ authorizationUrl }) => {
+    mutationFn: (_flowId: number) => api.startCalendarOAuth(),
+    onSuccess: async ({ authorizationUrl }, flowId) => {
+      const isCurrentFlow = () => oauthFlowActive.current && oauthFlowId.current === flowId && Date.now() < oauthDeadline.current;
+      if (!isCurrentFlow()) return;
       if (!popupRef.current || popupRef.current.closed) {
-        oauthFlowActive.current = false;
+        stopOAuthFlow();
         setConnecting(false);
         toast.error("A janela de autorização foi fechada. Tente conectar novamente.");
         return;
       }
       popupRef.current.location.href = authorizationUrl;
-      for (let attempt = 0; attempt < 120 && oauthFlowActive.current; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 2500));
-        if (!oauthFlowActive.current) return;
-        if (popupRef.current?.closed) {
-          oauthFlowActive.current = false;
-          setConnecting(false);
-          toast.info("A autorização foi fechada antes da confirmação.");
-          return;
-        }
+      while (isCurrentFlow()) {
+        await new Promise((resolve) => window.setTimeout(resolve, Math.min(2500, oauthDeadline.current - Date.now())));
+        if (!isCurrentFlow()) return;
+        const controller = new AbortController();
+        oauthStatusController.current = controller;
         try {
-          const status = await api.getCalendarOAuthStatus();
+          const status = await getBoundedOAuthStatus(controller, Math.min(10000, oauthDeadline.current - Date.now()));
+          if (!isCurrentFlow()) return;
           queryClient.setQueryData(["calendar-integration", "oauth-status"], status);
           const connectionWasUpdated = Boolean(
             status.connected && status.connectedAt && status.connectedAt !== oauthBaselineConnectedAt.current,
           );
           if (connectionWasUpdated) {
-            oauthFlowActive.current = false;
+            stopOAuthFlow();
             setConnecting(false);
             toast.success("Conta Google conectada. A agenda permanece somente para leitura.");
             if (popupRef.current && !popupRef.current.closed) popupRef.current.close();
@@ -173,16 +203,22 @@ export function CalendarIntegrationPage() {
           }
         } catch {
           // Keep the consent flow alive through transient status/network errors.
+        } finally {
+          if (oauthStatusController.current === controller) oauthStatusController.current = null;
+        }
+        if (!isCurrentFlow()) return;
+        // The callback may close its window after saving the new connection.
+        if (popupRef.current?.closed) {
+          stopOAuthFlow();
+          setConnecting(false);
+          toast.info("A autorização foi fechada antes da confirmação.");
+          return;
         }
       }
-      if (oauthFlowActive.current) {
-        oauthFlowActive.current = false;
-        setConnecting(false);
-        toast.error("A autorização não foi confirmada em até cinco minutos. Confira a janela do Google e tente novamente.");
-      }
     },
-    onError: (error) => {
-      oauthFlowActive.current = false;
+    onError: (error, flowId) => {
+      if (!oauthFlowActive.current || oauthFlowId.current !== flowId) return;
+      stopOAuthFlow();
       setConnecting(false);
       popupRef.current?.close();
       popupRef.current = null;
@@ -263,8 +299,22 @@ export function CalendarIntegrationPage() {
     popupRef.current = popup;
     oauthBaselineConnectedAt.current = statusQuery.data?.connectedAt ?? null;
     oauthFlowActive.current = true;
+    oauthDeadline.current = Date.now() + 300000;
+    const flowId = ++oauthFlowId.current;
+    const deadlineTimer = window.setTimeout(() => {
+      if (!oauthFlowActive.current || oauthFlowId.current !== flowId) return;
+      stopOAuthFlow();
+      setConnecting(false);
+      connectMutation.reset();
+      toast.error("A autorização não foi confirmada em até cinco minutos. Confira a janela do Google e tente novamente.");
+    }, 300000);
+    oauthCleanup.current = () => {
+      window.clearTimeout(deadlineTimer);
+      oauthStatusController.current?.abort();
+      oauthStatusController.current = null;
+    };
     setConnecting(true);
-    connectMutation.mutate();
+    connectMutation.mutate(flowId);
   }
 
   function toggleAllowedProgram(programId: string) {
@@ -337,7 +387,7 @@ export function CalendarIntegrationPage() {
             {canManage && (
               <div className="flex flex-wrap gap-2">
                 {connecting ? (
-                  <Button variant="outline" onClick={() => { oauthFlowActive.current = false; setConnecting(false); popupRef.current?.close(); popupRef.current = null; }}>Interromper verificação</Button>
+                  <Button variant="outline" onClick={() => { stopOAuthFlow(); setConnecting(false); popupRef.current?.close(); popupRef.current = null; connectMutation.reset(); }}>Interromper verificação</Button>
                 ) : (
                   <Button onClick={beginOAuth} disabled={connectMutation.isPending || statusQuery.isPending}>
                     {connectMutation.isPending ? <LoaderCircle className="size-4 animate-spin" /> : <ExternalLink className="size-4" />}

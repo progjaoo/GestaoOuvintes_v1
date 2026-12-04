@@ -37,3 +37,13 @@
 - Correcao isolada na branch `codex/plan023-calendar-reliability`: o popup so e considerado concluido quando `connectedAt` muda em relacao ao valor observado antes do fluxo OAuth. O escopo permanece somente leitura e nenhuma escrita/exclusao e feita no Google Calendar.
 - Teste de regressao comprova que a conexao antiga nao encerra o popup e que uma nova conexao encerra; teste direcionado (4 testes) e build do painel aprovados. Suíte completa, lint e validacao visual da Preview pendentes antes de promover a correcao.
 - Nenhuma reconexao ou sincronizacao real foi considerada concluida nesta etapa. Depois de validar a Preview, publicar somente a correcao do painel autorizada e repetir OAuth + sincronizacao controlada em Production.
+
+## 04/12/2026 - Retomada isolada e bloqueios de homologacao Calendar
+
+- Branch remota recuperada em checkout isolado a partir de e453ae8; worktrees com evolucoes dos planos 016-019 preservados.
+- BrowserOS confirmou o alias estavel da API desta branch: `gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app`. A validacao de callback aceitava apenas o alias Preview anterior; adicionada permissao exata para o novo, sem wildcard e sem alterar Production.
+- O 404 Calendar na Preview e coerente com o desligamento deliberado registrado na preparacao de acesso. Nao representa falha de senha nem deve ser resolvido apontando para Production.
+- Reforcado o polling OAuth contra resposta tardia apos cancelamento/desmontagem e contra falso cancelamento quando o callback conclui e fecha a janela. Baseline connectedAt e limite de cinco minutos preservados.
+- Pendente: configurar o conjunto Calendar apenas na branch Preview; preservar banco isolado e publicacoes/Cron desligados. Registrar o callback novo no mesmo cliente Google autorizado. Nenhum token de Production deve ser copiado.
+- A automacao bloqueou cliques ambiguos na pagina de variaveis; nenhuma variavel foi salva. Login da Preview solicitado ao titular no BrowserOS. Nao houve OAuth real, sync, migration ou deploy Production nesta retomada.
+- Verificacao desta retomada: painel 28 arquivos/174 testes, lint e build aprovados; API 6 arquivos/103 testes de Calendar, typecheck e build aprovados. Aviso preexistente de chunk acima de 500 kB no painel; nao bloqueia compilacao. Integracao Google real ainda nao homologada.

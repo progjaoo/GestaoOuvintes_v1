@@ -190,13 +190,17 @@ if (result.data.GOOGLE_CALENDAR_ENABLED) {
   const localCallback = !result.data.VERCEL_ENV && result.data.NODE_ENV !== "production" &&
     callback.protocol === "http:" && ["localhost", "127.0.0.1"].includes(callback.hostname);
   const vercelCallbackHosts = {
-    preview: "gestaoouvintes88fm-api-git-co-04a862-mosaicolabs-4518s-projects.vercel.app",
-    production: "gestaoouvintes88fm-api.vercel.app",
-  } as const;
+    preview: [
+      "gestaoouvintes88fm-api-git-co-04a862-mosaicolabs-4518s-projects.vercel.app",
+      "gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app",
+    ],
+    production: ["gestaoouvintes88fm-api.vercel.app"],
+  } satisfies Record<string, string[]>;
   const vercelCallback = result.data.VERCEL_ENV &&
     result.data.VERCEL_ENV in vercelCallbackHosts &&
     callback.protocol === "https:" &&
-    callback.hostname === vercelCallbackHosts[result.data.VERCEL_ENV as keyof typeof vercelCallbackHosts];
+    callback.port === "" &&
+    vercelCallbackHosts[result.data.VERCEL_ENV as keyof typeof vercelCallbackHosts].includes(callback.hostname);
   if ((!localCallback && !vercelCallback) || callback.pathname !== expectedPath ||
       callback.search || callback.hash || callback.username || callback.password) {
     throw new Error("OAuth do Google exige callback local permitido ou callback HTTPS exato do ambiente Vercel.");

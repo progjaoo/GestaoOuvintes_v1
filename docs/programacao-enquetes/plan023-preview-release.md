@@ -1,5 +1,35 @@
 # Plano 023 - recorte de Preview
 
+## Retomada em 04/12/2026
+
+O alias estavel confirmado no Vercel para esta branch e:
+`https://gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app`.
+O alias 04a862 pertence a Preview anterior. Nao apontar a Preview para Production.
+
+### Configuracao assistida pendente
+
+- Escopo exclusivo: Preview / `codex/plan023-calendar-reliability`.
+- API: `GOOGLE_CALENDAR_ENABLED=true`, client ID/secret do cliente autorizado,
+  `GOOGLE_CALENDAR_ALLOWED_ID` da agenda 88 - ENQUETE e chave de cifra exclusiva
+  do banco Preview. Nao copiar token nem chave de cifra de Production.
+- `GOOGLE_CALENDAR_REDIRECT_URI` deve ser o alias 61db99 acima seguido de
+  `/api/admin/calendar-integrations/oauth/callback`; cadastrar a mesma URL
+  no cliente OAuth Google antes de autorizar.
+- Manter `GOOGLE_CALENDAR_CRON_ENABLED=false`, timer local e publicacoes
+  desabilitados durante homologacao. Habilitar automacao somente apos conferir
+  resultados e isolamento do banco.
+- Painel: `VITE_CADASTROS_API_URL` deve apontar para o alias 61db99;
+  CORS da API deve permitir o alias exato do painel Preview:
+  `https://gestaoouvintes88fm-git-codex-bbbea1-mosaicolabs-4518s-projects.vercel.app`.
+- Conferir as migrations do banco isolado antes de qualquer execucao; a
+  preparacao anterior registra 0030 e 0040 aplicadas na branch
+  `plan023-calendar-preview-20261203`, mas isso nao substitui nova verificacao.
+- Redeploy API/painel; confirmar rota Calendar registrada, login, novo
+  connectedAt apos consentimento e sincronizacao controlada sem duplicacao.
+
+As variaveis nao foram salvas nesta retomada: a automacao bloqueou alvos
+ambiguos na UI para prevenir acesso acidental a segredos. Nao contornar.
+
 Data: 03/12/2026. Base: cd8f52a9ade2006df9142624e4735e0bbb055e0c.
 
 ## Escopo

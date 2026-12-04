@@ -1,11 +1,14 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
+import { api } from "@/services/api";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarIntegrationPage } from "./CalendarIntegrationPage";
 
 const actor = vi.hoisted(() => ({ permissions: ["calendar_integration.read", "calendar_integration.manage", "calendar_integration.sync"] }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin-1", permissions: actor.permissions } }) }));
 vi.mock("@/components/layout/AppShell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -34,7 +37,24 @@ let oauthConnectedAt: string | null;
 
 function open() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(<QueryClientProvider client={client}><MemoryRouter><CalendarIntegrationPage /></MemoryRouter></QueryClientProvider>);
+  return { ...render(<QueryClientProvider client={client}><MemoryRouter><CalendarIntegrationPage /></MemoryRouter></QueryClientProvider>), client };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+async function beginControlledOAuth() {
+  const popup = { closed: false, location: { href: "about:blank" }, close: vi.fn() };
+  vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+  const view = open();
+  await screen.findByRole("button", { name: "Reconectar conta" });
+  vi.useFakeTimers();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Reconectar conta" })); });
+  return { ...view, popup };
 }
 
 beforeEach(() => {
@@ -62,9 +82,163 @@ beforeEach(() => {
   }));
 });
 
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 describe("Integração da Agenda Google", () => {
+  it.each(["cancelamento", "unmount"])("ignora status em voo após %s", async (ending) => {
+    const { client, popup, unmount } = await beginControlledOAuth();
+    const pending = deferred<Awaited<ReturnType<typeof api.getCalendarOAuthStatus>>>();
+    const statusRequest = vi.spyOn(api, "getCalendarOAuthStatus").mockReturnValue(pending.promise);
+    const baseline = client.getQueryData(["calendar-integration", "oauth-status"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    const signal = statusRequest.mock.calls[0]?.[0];
+    if (ending === "unmount") unmount();
+    else fireEvent.click(screen.getByRole("button", { name: "Interromper verificação" }));
+    expect(signal?.aborted).toBe(true);
+    popup.close.mockClear();
+    await act(async () => { pending.resolve({ connected: true, connectedAt: "2026-12-04T12:00:00.000Z", readOnly: true, scopes: [] }); });
+    expect(client.getQueryData(["calendar-integration", "oauth-status"])).toEqual(baseline);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(popup.close).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("encerra em cinco minutos mesmo se o status nunca resolver nem respeitar abort", async () => {
+    await beginControlledOAuth();
+    const signals: (AbortSignal | undefined)[] = [];
+    vi.spyOn(api, "getCalendarOAuthStatus").mockImplementation((signal) => {
+      signals.push(signal);
+      return new Promise(() => {});
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(299999); });
+    expect(screen.getByRole("button", { name: "Interromper verificação" })).toBeVisible();
+    expect(toast.error).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(toast.error).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Reconectar conta" })).toBeEnabled();
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => signal?.aborted)).toBe(true);
+    const requestCount = signals.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(signals).toHaveLength(requestCount);
+    expect(toast.error).toHaveBeenCalledOnce();
+  });
+
+  it("aborta uma consulta travada em dez segundos e retoma o polling", async () => {
+    await beginControlledOAuth();
+    const statusRequest = vi.spyOn(api, "getCalendarOAuthStatus")
+      .mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    const signal = statusRequest.mock.calls[0]?.[0];
+    expect(signal?.aborted).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9999); });
+    expect(signal?.aborted).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(signal?.aborted).toBe(true);
+    oauthConnectedAt = "2026-12-04T12:00:00.000Z";
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(toast.success).toHaveBeenCalledOnce();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("ignora resposta tardia após o deadline sem alterar cache ou emitir sucesso", async () => {
+    const { client, popup } = await beginControlledOAuth();
+    const pending = deferred<Awaited<ReturnType<typeof api.getCalendarOAuthStatus>>>();
+    vi.spyOn(api, "getCalendarOAuthStatus").mockReturnValue(pending.promise);
+    const baseline = client.getQueryData(["calendar-integration", "oauth-status"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(toast.error).toHaveBeenCalledOnce();
+    await act(async () => { pending.resolve({ connected: true, connectedAt: "2026-12-04T12:00:00.000Z", readOnly: true, scopes: [] }); });
+    expect(client.getQueryData(["calendar-integration", "oauth-status"])).toEqual(baseline);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(popup.close).not.toHaveBeenCalled();
+  });
+
+  it("aplica o deadline também ao início OAuth pendente", async () => {
+    const pending = deferred<Awaited<ReturnType<typeof api.startCalendarOAuth>>>();
+    vi.spyOn(api, "startCalendarOAuth").mockReturnValue(pending.promise);
+    const { popup } = await beginControlledOAuth();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(toast.error).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Reconectar conta" })).toBeEnabled();
+    await act(async () => { pending.resolve({ authorizationUrl: "https://accounts.google.com/o/oauth2/auth", expiresInSeconds: 300 }); });
+    expect(popup.location.href).toBe("about:blank");
+    expect(toast.error).toHaveBeenCalledOnce();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it.each(["cancelamento", "unmount"])("ignora início OAuth em voo após %s", async (ending) => {
+    const pending = deferred<Awaited<ReturnType<typeof api.startCalendarOAuth>>>();
+    vi.spyOn(api, "startCalendarOAuth").mockReturnValue(pending.promise);
+    const { popup, unmount } = await beginControlledOAuth();
+    if (ending === "unmount") unmount();
+    else fireEvent.click(screen.getByRole("button", { name: "Interromper verificação" }));
+    await act(async () => { pending.resolve({ authorizationUrl: "https://accounts.google.com/o/oauth2/auth", expiresInSeconds: 300 }); });
+    expect(popup.location.href).toBe("about:blank");
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each(["cancelamento", "unmount"])("ignora erro tardio do início OAuth após %s", async (ending) => {
+    const pending = deferred<Awaited<ReturnType<typeof api.startCalendarOAuth>>>();
+    vi.spyOn(api, "startCalendarOAuth").mockReturnValue(pending.promise);
+    const { popup, unmount } = await beginControlledOAuth();
+    if (ending === "unmount") unmount();
+    else fireEvent.click(screen.getByRole("button", { name: "Interromper verificação" }));
+    popup.close.mockClear();
+    await act(async () => { pending.reject(new Error("Falha tardia")); });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(popup.close).not.toHaveBeenCalled();
+  });
+
+  it("não deixa uma resposta antiga encerrar uma nova tentativa", async () => {
+    const { client } = await beginControlledOAuth();
+    const pending = deferred<Awaited<ReturnType<typeof api.getCalendarOAuthStatus>>>();
+    vi.spyOn(api, "getCalendarOAuthStatus").mockReturnValue(pending.promise);
+    const baseline = client.getQueryData(["calendar-integration", "oauth-status"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    fireEvent.click(screen.getByRole("button", { name: "Interromper verificação" }));
+    expect(screen.getByRole("button", { name: "Reconectar conta" })).toBeEnabled();
+    const nextPopup = { closed: false, location: { href: "about:blank" }, close: vi.fn() };
+    vi.mocked(window.open).mockReturnValue(nextPopup as unknown as Window);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Reconectar conta" })); });
+    await act(async () => { pending.resolve({ connected: true, connectedAt: "2026-12-04T12:00:00.000Z", readOnly: true, scopes: [] }); });
+    expect(screen.getByRole("button", { name: "Interromper verificação" })).toBeVisible();
+    expect(nextPopup.close).not.toHaveBeenCalled();
+    expect(client.getQueryData(["calendar-integration", "oauth-status"])).toEqual(baseline);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("confirma o callback concluído mesmo com popup fechado antes do polling", async () => {
+    const { popup } = await beginControlledOAuth();
+    oauthConnectedAt = "2026-12-04T12:00:00.000Z";
+    popup.closed = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(toast.success).toHaveBeenCalledOnce();
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Reconectar conta" })).toBeVisible();
+  });
+
+  it("encerra sem sucesso se o popup fecha com a conexão antiga", async () => {
+    const { popup } = await beginControlledOAuth();
+    popup.closed = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Reconectar conta" })).toBeVisible();
+  });
+
+  it("preserva o timeout de cinco minutos sem uma conexão nova", async () => {
+    await beginControlledOAuth();
+    await act(async () => { await vi.advanceTimersByTimeAsync(297500); });
+    expect(screen.getByRole("button", { name: "Interromper verificação" })).toBeVisible();
+    expect(toast.error).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(toast.error).toHaveBeenCalledOnce();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Reconectar conta" })).toBeVisible();
+  });
   it("abre a autorização em aba normal e informa quando o navegador bloqueia", async () => {
     const openTab = vi.spyOn(window, "open").mockReturnValue(null);
     open();
