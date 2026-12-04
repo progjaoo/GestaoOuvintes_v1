@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addDays,
   addMonths,
@@ -51,6 +51,7 @@ import { hasPermission } from "@/services/permissions";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/services/api";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/shadcn/alert";
+import { toast } from "sonner";
 import type { PollCalendarItem, PollCalendarState } from "@/types/calendar-integration";
 
 type CalendarView = "month" | "list";
@@ -135,6 +136,7 @@ function FilterSelect({
 export function PollCalendarPage() {
   usePageTitle("Calendário · Enquetes");
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const isMobile = useIsMobile();
   const [params, setParams] = useSearchParams();
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -158,6 +160,14 @@ export function PollCalendarPage() {
   const rangeFrom = dayKey(gridStart);
   const rangeTo = dayKey(addDays(gridEnd, 1));
   const canReadCalendar = hasPermission(user, "calendar_integration.read");
+  const canSyncCalendar = hasPermission(user, "calendar_integration.sync");
+  const sourcesQuery = useQuery({
+    queryKey: ["calendar-integration", "sources"],
+    queryFn: ({ signal }) => api.listCalendarSources(signal),
+    enabled: canSyncCalendar,
+    staleTime: 30_000,
+  });
+  const activeSource = sourcesQuery.data?.find((source) => source.active) ?? null;
   const calendarQuery = useQuery({
     queryKey: ["poll-calendar", rangeFrom, rangeTo, program, state, query],
     queryFn: ({ signal }) => api.listPollCalendar({
@@ -172,6 +182,29 @@ export function PollCalendarPage() {
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   });
+  const syncMutation = useMutation({
+    mutationFn: () => {
+      if (!activeSource) throw new Error("Não há uma fonte ativa da agenda 88 - ENQUETE.");
+      return api.syncCalendarSource(activeSource.id);
+    },
+    onSuccess: async (result) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["poll-calendar"] }),
+        queryClient.invalidateQueries({ queryKey: ["calendar-integration", "sources"] }),
+        queryClient.invalidateQueries({ queryKey: ["calendar-integration", "oauth-status"] }),
+        queryClient.invalidateQueries({ queryKey: ["calendar-integration", "events"] }),
+        queryClient.invalidateQueries({ queryKey: ["polls"] }),
+      ]);
+      if (result.status === "resync_required" || result.fullSyncRequired) {
+        toast.warning("O cursor expirou. A leitura completa será retomada; a agenda Google não foi alterada.");
+      } else if (result.status === "partial" || (result.publication?.failed ?? 0) > 0) {
+        toast.warning(`Leitura concluída com pendências: ${result.publication?.failed ?? 0} falha(s) na aplicação e ${result.publication?.needsReview ?? 0} revisão(ões).`);
+      } else {
+        toast.success(`Google consultado: ${result.scanned} evento(s), ${result.publication?.scheduled ?? 0} enquete(s) agendada(s).`);
+      }
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Não foi possível sincronizar o Google Calendar."),
+  });
   useEffect(() => {
     const updateTime = () => setCurrentTime(Date.now());
     updateTime();
@@ -180,7 +213,8 @@ export function PollCalendarPage() {
   }, []);
   const events = useMemo(() => calendarQuery.data?.items ?? [], [calendarQuery.data?.items]);
   const lastSyncedAt = calendarQuery.data?.lastSyncedAt;
-  const syncIsStale = Boolean(lastSyncedAt && currentTime && currentTime - new Date(lastSyncedAt).getTime() > 10 * 60_000);
+  const syncIsStale = calendarQuery.data?.health?.syncState === "stale"
+    || Boolean(lastSyncedAt && currentTime && currentTime - new Date(lastSyncedAt).getTime() > 10 * 60_000);
   const datedEvents = events.filter((item) => calendarDate(item) !== null);
   const undatedEvents = events.filter((item) => calendarDate(item) === null);
   const eventsForMonth = [...datedEvents].sort((a, b) => {
@@ -355,6 +389,27 @@ export function PollCalendarPage() {
               A última sincronização foi há mais de 10 minutos. O conteúdo salvo continua visível; verifique a integração Google se necessário.
             </p>
           )}
+          {canReadCalendar && calendarQuery.data?.health?.connectionState === "reconnect_required" && (
+            <Alert variant="destructive">
+              <CircleAlert aria-hidden="true" />
+              <AlertTitle>Reconexão Google necessária</AlertTitle>
+              <AlertDescription>A leitura foi recusada pelo Google. Os dados existentes continuam preservados; abra Integração Google para reconectar.</AlertDescription>
+            </Alert>
+          )}
+          {canReadCalendar && calendarQuery.data?.health?.syncState === "partial" && (
+            <Alert>
+              <CircleAlert aria-hidden="true" />
+              <AlertTitle>Leitura atualizada com pendências</AlertTitle>
+              <AlertDescription>A agenda foi lida, mas parte da aplicação editorial precisa de conferência. A última leitura completa permanece registrada.</AlertDescription>
+            </Alert>
+          )}
+          {canReadCalendar && calendarQuery.data?.health?.syncState === "resync_required" && (
+            <Alert>
+              <CircleAlert aria-hidden="true" />
+              <AlertTitle>Leitura completa pendente</AlertTitle>
+              <AlertDescription>O cursor incremental expirou. A próxima sincronização refará a leitura sem apagar eventos, enquetes ou participações.</AlertDescription>
+            </Alert>
+          )}
 
           {view === "month" ? (
             <div className="overflow-x-auto">
@@ -451,8 +506,14 @@ export function PollCalendarPage() {
             <span className="ml-auto">{events.length} evento(s) no período</span>
             {calendarQuery.data?.lastSyncedAt && <span>Sincronizada {new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(calendarQuery.data.lastSyncedAt))}</span>}
             <Button variant="ghost" size="sm" onClick={() => void calendarQuery.refetch()} disabled={!canReadCalendar || calendarQuery.isFetching}>
-              <RefreshCw aria-hidden="true" data-icon="inline-start" className={calendarQuery.isFetching ? "animate-spin" : undefined} /> Atualizar dados
+              <RefreshCw aria-hidden="true" data-icon="inline-start" className={calendarQuery.isFetching ? "animate-spin" : undefined} /> Atualizar visualização
             </Button>
+            {canSyncCalendar && (
+              <Button variant="outline" size="sm" onClick={() => syncMutation.mutate()} disabled={!activeSource || !calendarQuery.data?.connected || syncMutation.isPending}>
+                <RefreshCw aria-hidden="true" data-icon="inline-start" className={syncMutation.isPending ? "animate-spin" : undefined} />
+                {syncMutation.isPending ? "Sincronizando Google" : "Sincronizar Google"}
+              </Button>
+            )}
           </div>
         </section>
       </div>

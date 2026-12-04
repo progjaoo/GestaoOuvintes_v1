@@ -42,6 +42,34 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Google Calendar environment gates', () => {
+  describe.each([
+    ['preview', 'gestaoouvintes88fm-api-git-co-04a862-mosaicolabs-4518s-projects.vercel.app'],
+    ['preview', 'gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app'],
+    ['production', 'gestaoouvintes88fm-api.vercel.app'],
+  ])('Vercel callback ports for %s on %s', (environment, hostname) => {
+    it.each(['8443', '3000'])('rejects non-default port %s', async (port) => {
+      configure({
+        ...localCalendar,
+        NODE_ENV: 'production',
+        VERCEL_ENV: environment,
+        GOOGLE_CALENDAR_REDIRECT_URI: `https://${hostname}:${port}${callbackPath}`,
+      });
+      await expect(loadEnv()).rejects.toThrow('callback HTTPS exato do ambiente Vercel');
+    });
+
+    it('accepts explicit HTTPS port 443 normalized to an empty port', async () => {
+      const redirectUri = `https://${hostname}:443${callbackPath}`;
+      expect(new URL(redirectUri).port).toBe('');
+      configure({
+        ...localCalendar,
+        NODE_ENV: 'production',
+        VERCEL_ENV: environment,
+        GOOGLE_CALENDAR_REDIRECT_URI: redirectUri,
+      });
+      expect((await loadEnv()).GOOGLE_CALENDAR_ENABLED).toBe(true);
+    });
+  });
+
   it('preserves the local Docker callback', async () => {
     configure(localCalendar);
     expect((await loadEnv()).GOOGLE_CALENDAR_ENABLED).toBe(true);
@@ -65,6 +93,45 @@ describe('Google Calendar environment gates', () => {
       GOOGLE_CALENDAR_REDIRECT_URI: `https://gestaoouvintes88fm-api.vercel.app${callbackPath}`,
     });
     expect((await loadEnv()).GOOGLE_CALENDAR_ENABLED).toBe(true);
+  });
+
+  it('allows the exact HTTPS callback for the current Preview alias', async () => {
+    configure({
+      ...localCalendar,
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      GOOGLE_CALENDAR_REDIRECT_URI: `https://gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app${callbackPath}`,
+    });
+    expect((await loadEnv()).GOOGLE_CALENDAR_ENABLED).toBe(true);
+  });
+
+  it.each([
+    `http://gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app${callbackPath}`,
+    `https://gestaoouvintes88fm-api-git-co-61db98-mosaicolabs-4518s-projects.vercel.app${callbackPath}`,
+    `https://gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app.attacker.example${callbackPath}`,
+    `https://gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app/other-path`,
+    `https://gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app${callbackPath}?next=attacker`,
+    `https://gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app${callbackPath}#fragment`,
+    `https://user:password@gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app${callbackPath}`,
+    `https://gestaoouvintes88fm-api.vercel.app${callbackPath}`,
+  ])('rejects an unsafe or unlisted Preview callback: %s', async (redirectUri) => {
+    configure({
+      ...localCalendar,
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      GOOGLE_CALENDAR_REDIRECT_URI: redirectUri,
+    });
+    await expect(loadEnv()).rejects.toThrow('callback HTTPS exato do ambiente Vercel');
+  });
+
+  it('rejects the current Preview alias in Production', async () => {
+    configure({
+      ...localCalendar,
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'production',
+      GOOGLE_CALENDAR_REDIRECT_URI: `https://gestaoouvintes88fm-api-git-co-61db99-mosaicolabs-4518s-projects.vercel.app${callbackPath}`,
+    });
+    await expect(loadEnv()).rejects.toThrow('callback HTTPS exato do ambiente Vercel');
   });
 
   it.each([

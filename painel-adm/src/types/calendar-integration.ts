@@ -5,7 +5,17 @@ export interface CalendarOAuthStatus {
   readOnly: true;
   scopes: string[];
   connectedAt: string | null;
+  health?: CalendarHealth;
 }
+
+export type CalendarHealth = {
+  connectionState: "not_connected" | "unverified" | "healthy" | "reconnect_required";
+  syncState: "never" | "fresh" | "stale" | "running" | "partial" | "failed" | "resync_required";
+  lastAttemptAt: string | null;
+  lastSuccessfulReadAt: string | null;
+  lastAppliedAt: string | null;
+  lastErrorCode: string | null;
+};
 
 export interface CalendarProgram {
   id: string;
@@ -22,6 +32,11 @@ export interface CalendarSource {
   incrementalReady: boolean;
   allowedPrograms: CalendarProgram[];
   lastSyncAt: string | null;
+  lastAttemptAt?: string | null;
+  lastSuccessfulReadAt?: string | null;
+  lastAppliedAt?: string | null;
+  lastErrorCode?: string | null;
+  syncHealthState?: "never" | "running" | "completed" | "partial" | "failed" | "resync_required";
 }
 
 export type StagedCalendarEventState = "review" | "conflict" | "canceled" | "invalid";
@@ -50,6 +65,7 @@ export interface StagedCalendarEvent {
 }
 
 export interface CalendarSyncResult {
+  status?: "completed" | "partial" | "resync_required";
   scanned: number;
   changed: number;
   pending: number;
@@ -72,6 +88,9 @@ export interface PollCalendarItem {
   endDate: string | null;
   startsAt: string | null;
   endsAt: string | null;
+  pollStartsAt?: string | null;
+  pollEndsAt?: string | null;
+  divergence?: boolean;
   allDay: boolean;
   origin: "google_calendar";
   importState: "review" | "conflict" | "canceled" | "invalid";
@@ -91,5 +110,6 @@ export interface PollCalendarResponse {
   readOnly: true;
   configured: boolean;
   connected: boolean;
+  health?: CalendarHealth;
   lastSyncedAt: string | null;
 }
