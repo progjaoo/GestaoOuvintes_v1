@@ -1,3 +1,4 @@
+import { SweepstakeTargetSelector } from "@/components/sweepstakes/SweepstakeTargetSelector";
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -321,6 +322,8 @@ function BannerDialog({
         banner?.destinationUrl,
       ),
     );
+  const [sweepstakeId, setSweepstakeId] = useState(banner?.sweepstakeId ?? "");
+  const [scrollToEntry, setScrollToEntry] = useState(banner?.scrollToEntry ?? false);
   const [destinationUrl, setDestinationUrl] = useState(banner?.destinationUrl ?? "");
   const [openInNewTab, setOpenInNewTab] = useState(banner?.openInNewTab ?? false);
   const [active, setActive] = useState(banner?.active ?? false);
@@ -339,6 +342,8 @@ function BannerDialog({
         actionType,
         destinationUrl,
         openInNewTab,
+        sweepstakeId,
+        scrollToEntry,
       );
       const baseInput = {
         title,
@@ -416,6 +421,7 @@ function BannerDialog({
               }
             }}
           >
+            <option value="sweepstake_page">Abrir página de sorteio</option>
             <option value="none">Sem ação</option>
             <option value="listener_registration_modal">
               Abrir modal de cadastro/sorteio
@@ -423,6 +429,7 @@ function BannerDialog({
             <option value="external_url">Abrir link externo</option>
           </select>
         </label>
+        {actionType === "sweepstake_page" && <div className="flex flex-col gap-3"><SweepstakeTargetSelector value={sweepstakeId} onChange={setSweepstakeId} /><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={scrollToEntry} onChange={e=>setScrollToEntry(e.target.checked)} />Ir à seção de inscrição</label></div>}
         {actionType === "external_url" && (
           <label className="block text-sm font-semibold text-genesis-text">
             Link de destino

@@ -1,3 +1,4 @@
+import {resolveSweepstakeBanners} from '../modules/sweepstakes/banner-destination.js';
 import { createHash } from "node:crypto";
 import {
   GetObjectCommand,
@@ -39,6 +40,9 @@ const bannerSchema = z.object({
   placementKey: z.string().min(1),
   imageUrl: z.string().url(),
   actionType: z.string(),
+  sweepstakeId:z.uuid().nullable().optional(),
+  scrollToEntry:z.boolean().optional(),
+  publicPath:z.string().optional(),
   destinationUrl: z.string().nullable(),
   openInNewTab: z.boolean(),
   order: z.number().int(),
@@ -125,7 +129,7 @@ async function querySnapshotContent(executor: Pick<typeof db, "select">): Promis
       startsAt: campaigns.startsAt,
       endsAt: campaigns.endsAt,
     }).from(campaigns)
-      .where(and(isNull(campaigns.archivedAt), ne(campaigns.status, "draft")))
+      .where(and(isNull(campaigns.archivedAt), ne(campaigns.status, "draft"), sql`NOT EXISTS(SELECT 1 FROM sweepstake_profile sp WHERE sp.campaign_id=${campaigns.id})`))
       .orderBy(asc(campaigns.slug));
   const placementRows = await executor.select({
       placementKey: campaignPlacements.placementKey,
@@ -140,6 +144,8 @@ async function querySnapshotContent(executor: Pick<typeof db, "select">): Promis
       objectKey: mediaAssets.objectKey,
       actionType: institutionalBanners.actionType,
       destinationUrl: institutionalBanners.destinationUrl,
+      sweepstakeId:institutionalBanners.sweepstakeId,
+      scrollToEntry:institutionalBanners.scrollToEntry,
       openInNewTab: institutionalBanners.openInNewTab,
       displayOrder: institutionalBanners.displayOrder,
       isPrimary: institutionalBanners.isPrimary,
@@ -156,7 +162,7 @@ async function querySnapshotContent(executor: Pick<typeof db, "select">): Promis
     throw new AppError(503, "MEDIA_PUBLIC_URL_NOT_CONFIGURED", "A URL publica dos banners nao foi configurada.");
   }
 
-  const banners = bannerRows.map((banner) => ({
+  const banners = await resolveSweepstakeBanners(bannerRows.map((banner) => ({
     id: banner.id,
     title: banner.title,
     altText: banner.altText,
@@ -164,11 +170,12 @@ async function querySnapshotContent(executor: Pick<typeof db, "select">): Promis
     imageUrl: `${env.R2_PUBLIC_BASE_URL!.replace(/\/+$/, "")}/${banner.objectKey
       .split("/").map(encodeURIComponent).join("/")}`,
     actionType: banner.actionType,
+    sweepstakeId:banner.sweepstakeId,scrollToEntry:banner.scrollToEntry,
     destinationUrl: banner.destinationUrl,
     openInNewTab: banner.openInNewTab,
     order: banner.displayOrder,
     ...(env.INSTITUTIONAL_PRIMARY_BANNER_ENABLED ? { isPrimary: banner.isPrimary } : {}),
-  }));
+  })));
 
   return snapshotContentSchema.parse({
     schemaVersion: 1,
@@ -334,3 +341,6 @@ export function getSnapshotBanners(snapshot: PublicConfigSnapshot, placementKey:
 export function resetPublicConfigSnapshotCacheForTests() {
   cachedSnapshot = null;
 }
+
+// Inspectable projection port for isolated integration tests; publication still owns provider IO.
+export function buildSnapshotContent() { return querySnapshotContent(db); }

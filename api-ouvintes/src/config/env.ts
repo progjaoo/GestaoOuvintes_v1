@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { z } from "zod";
+import { validateLocalDemoMediaConfiguration } from "../services/media-storage/local-demo-media-storage.js";
 
 const optionalNonEmptyString = z.preprocess(
   (value) => value === "" ? undefined : value,
@@ -17,6 +18,16 @@ const booleanFromString = z
   .transform((value) => value === "true");
 
 const envSchema = z.object({
+  SWEEPSTAKES_ENABLED: booleanFromString,
+  LISTENER_ACCOUNTS_ENABLED: booleanFromString,
+  LISTENER_PROMOTIONS_ENABLED: booleanFromString,
+  LISTENER_PROMOTION_DRAWS_ENABLED: booleanFromString,
+  LISTENER_PROMOTION_AWARDS_ENABLED: booleanFromString,
+  LISTENER_DIRECTORY_ENABLED: booleanFromString,
+  LISTENER_APP_BASE_URL: optionalUrl,
+  LISTENER_WEB_PROXY_SECRET: optionalNonEmptyString,
+  LISTENER_CPF_ENCRYPTION_KEY: optionalNonEmptyString,
+  LISTENER_CPF_HMAC_KEY: optionalNonEmptyString,
   GOOGLE_CALENDAR_ENABLED: booleanFromString,
   GOOGLE_CALENDAR_AUTO_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86_400).default(0),
   GOOGLE_CALENDAR_CRON_ENABLED: booleanFromString,
@@ -61,6 +72,9 @@ const envSchema = z.object({
   PRIVACY_NOTICE_VERSION: z.string().min(1).default("2026-08-01"),
   PRIVACY_NOTICE_URL: z.string().min(1).default("/privacidade"),
   MEDIA_STORAGE_DRIVER: z.enum(["disabled", "r2"]).default("disabled"),
+  SWEEPSTAKE_LOCAL_MEDIA_ENABLED: booleanFromString,
+  SWEEPSTAKE_LOCAL_MEDIA_ROOT: optionalNonEmptyString,
+  SWEEPSTAKE_LOCAL_MEDIA_PUBLIC_BASE_URL: optionalUrl,
   R2_ACCOUNT_ID: optionalNonEmptyString,
   R2_ACCESS_KEY_ID: optionalNonEmptyString,
   R2_SECRET_ACCESS_KEY: optionalNonEmptyString,
@@ -104,6 +118,14 @@ if (
     "MEDIA_STORAGE_DRIVER=r2 exige Account ID, credenciais R2 e URL publica.",
   );
 }
+
+validateLocalDemoMediaConfiguration({
+  enabled: result.data.SWEEPSTAKE_LOCAL_MEDIA_ENABLED,
+  nodeEnv: result.data.NODE_ENV,
+  databaseUrl: result.data.DATABASE_URL,
+  rootDirectory: result.data.SWEEPSTAKE_LOCAL_MEDIA_ROOT,
+  publicBaseUrl: result.data.SWEEPSTAKE_LOCAL_MEDIA_PUBLIC_BASE_URL,
+});
 
 const publicConfigEnabled =
   result.data.PUBLIC_CONFIG_READ_MODE === "r2" ||
@@ -232,6 +254,21 @@ if (
 
 if (result.data.POLLS_PUBLIC_LOCAL_ENABLED && (!result.data.POLLS_ENABLED || result.data.NODE_ENV === 'production' || result.data.VERCEL_ENV || !['localhost','127.0.0.1','[::1]','db','postgres','host.docker.internal'].includes(new URL(result.data.DATABASE_URL).hostname))) {
   throw new Error('POLLS_PUBLIC_LOCAL_ENABLED exige POLLS_ENABLED, runtime local sem Vercel e banco local.');
+}
+
+if (result.data.LISTENER_PROMOTIONS_ENABLED && !result.data.LISTENER_ACCOUNTS_ENABLED) {
+  throw new Error('Listener promotions require listener accounts.');
+}
+
+if (result.data.LISTENER_ACCOUNTS_ENABLED) {
+  const { LISTENER_APP_BASE_URL: base, LISTENER_CPF_ENCRYPTION_KEY: enc, LISTENER_CPF_HMAC_KEY: mac } = result.data;
+  if (!result.data.LISTENER_WEB_PROXY_SECRET || result.data.LISTENER_WEB_PROXY_SECRET.length < 32 || !base || !enc || !mac || !/^[a-f0-9]{64}$/i.test(enc) || !/^[a-f0-9]{64}$/i.test(mac) || enc === mac || !result.data.RESEND_API_KEY || !result.data.RESEND_FROM_EMAIL) {
+    throw new Error('Listener accounts require Resend, app URL and two distinct 32-byte hex keys.');
+  }
+  const url = new URL(base);
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && !result.data.VERCEL_ENV && ['localhost','127.0.0.1'].includes(url.hostname))) || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    throw new Error('Listener app URL must be an HTTPS origin (HTTP loopback only for local testing).');
+  }
 }
 
 export const env = {

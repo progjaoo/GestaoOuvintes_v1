@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties, type PropsWithChildren } from "react";
 
-import { AlertTriangle, Radio, RefreshCw } from "lucide-react";
+import { AlertTriangle, Moon, RefreshCw, Sun } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
 
 import {
   api,
@@ -9,7 +10,7 @@ import {
   PUBLIC_CONFIG_SYNC_EVENT,
   PUBLIC_CONFIG_SYNC_STORAGE_KEY,
 } from "@/services/api";
-import { Button } from "@/components/ui/Button";
+import { Button } from "@/components/ui/shadcn/button";
 import { Sidebar, SidebarFooter, SidebarHeader, SidebarInset, SidebarProvider, SidebarSeparator, SidebarTrigger } from "@/components/ui/shadcn/sidebar";
 import { AppNavigation } from "./AppNavigation";
 import { NavUser } from "./NavUser";
@@ -21,6 +22,7 @@ export function AppShell({ children }: PropsWithChildren) {
   const [publicConfigPending, setPublicConfigPending] = useState(false);
   const [republishing, setRepublishing] = useState(false);
   const { user } = useAuth();
+  const { resolvedTheme, setTheme } = useTheme();
 
   useEffect(() => {
     const readPending = () => {
@@ -68,32 +70,31 @@ export function AppShell({ children }: PropsWithChildren) {
   };
 
   return (
-    <SidebarProvider style={{ "--sidebar-width": "17rem", "--sidebar-width-icon": "3.5rem" } as CSSProperties}>
+    <SidebarProvider className={`plan025-preview bg-background text-foreground ${resolvedTheme === "dark" ? "dark" : ""}`} style={{ "--sidebar-width": "16rem", "--sidebar-width-icon": "3.5rem" } as CSSProperties}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:text-foreground">Pular para o conteúdo</a>
       <Sidebar collapsible="icon" aria-label="Barra lateral">
-        <SidebarHeader>
+        <SidebarHeader className="px-4 py-4 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-1">
           <div className="flex min-h-16 items-center gap-3 px-1">
             <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-navy-900">
               <img src={logoRadio88} alt="Rádio 88 FM" width={36} height={36} className="size-9 object-contain" />
             </span>
             <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-              <p className="font-display text-sm font-semibold leading-tight">Sistema de Gestão de Ouvintes</p>
+              <p className="font-display text-sm font-semibold leading-tight">Ecossistema Digital 88FM</p>
               <p className="text-xs text-muted-foreground">Rádio 88 FM</p>
             </div>
           </div>
-          <SidebarTrigger aria-label="Alternar menu" className="self-end" />
         </SidebarHeader>
-        <SidebarSeparator />
         <AppNavigation />
         <SidebarSeparator />
         <SidebarFooter><NavUser /></SidebarFooter>
       </Sidebar>
       <SidebarInset>
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-background px-4 lg:hidden">
+        <header className="flex h-16 items-center gap-3 border-b border-border bg-background px-4">
           <SidebarTrigger aria-label="Abrir menu" />
-          <span className="font-display text-sm font-semibold">Gestão de Ouvintes</span>
+          <span className="truncate text-sm text-muted-foreground">Painel administrativo</span>
+          <Button variant="ghost" size="icon" className="ml-auto" aria-label={resolvedTheme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"} onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>{resolvedTheme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}</Button>
         </header>
-        <main id="main-content" tabIndex={-1} className="min-h-svh min-w-0 p-4 outline-none sm:p-6 lg:p-8 xl:p-10">
+        <main id="main-content" tabIndex={-1} className="min-h-svh min-w-0 bg-background p-3 outline-none sm:p-5 lg:p-6">
           {user?.email && !user.emailVerifiedAt && (
             <div role="status" className="mb-5 flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-sm">Confirme o e-mail <strong>{user.email}</strong> para ativar a recuperação segura de senha.</p>
@@ -154,20 +155,17 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-5 border-b border-genesis-border pb-6 sm:flex-row sm:items-end sm:justify-between">
+    <header className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div className="max-w-3xl">
-        <div className="flex items-center gap-2 text-genesis-primary">
-          <Radio className="h-4 w-4" />
-          <p className="text-xs font-semibold uppercase tracking-[0.18em]">{eyebrow}</p>
-        </div>
-        <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-genesis-text sm:text-4xl">
+        <p className="text-xs text-muted-foreground">{eyebrow}</p>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
           {title}
         </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-genesis-muted sm:text-base">
+        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           {description}
         </p>
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
-    </div>
+    </header>
   );
 }

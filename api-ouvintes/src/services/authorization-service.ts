@@ -102,12 +102,12 @@ export async function loadAuthorizationContext(input: {
   sessionId: string;
   authzVersion: number;
   sessionType?: 'interactive' | 'automation';
-}): Promise<AuthorizationContext | null> {
+}, client: Pick<typeof pool, 'query'> = pool): Promise<AuthorizationContext | null> {
   if (!isValidAuthorizationIdentity(input.adminUserId, input.sessionId, input.authzVersion)) {
     return null;
   }
 
-  const result = await pool.query<AuthorizationRow>(
+  const result = await client.query<AuthorizationRow>(
     `WITH current_identity AS (
        SELECT au.id AS admin_user_id,
               s.id AS session_id,
@@ -127,7 +127,7 @@ export async function loadAuthorizationContext(input: {
          AND s.authz_version = au.authz_version
          AND au.active = true
          AND s.revoked_at IS NULL
-         AND s.expires_at > now()
+         AND s.expires_at > clock_timestamp()
      ), effective_grants AS (
        SELECT p.key AS permission_key,
               rps.scope_type,

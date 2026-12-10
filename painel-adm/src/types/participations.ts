@@ -23,6 +23,7 @@ export type ParticipationListItem = Omit<
   "message" | "moderationNote"
 >;
 export interface ParticipationFilters {
+  order?: "newest" | "oldest";
   programId?: string;
   pollId?: string;
   state?: string;

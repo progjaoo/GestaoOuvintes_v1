@@ -67,7 +67,7 @@ export function LoginPage() {
         <div className="absolute -bottom-32 -left-20 h-96 w-96 rounded-full bg-genesis-secondary/10 blur-3xl" />
         <div className="relative flex items-center gap-3">
           <div className="grid h-14 w-14 place-items-center rounded-xl bg-genesis-text"><img src={logoRadio88} alt="Rádio 88 FM" className="h-10 w-10" /></div>
-          <div><p className="font-display font-semibold uppercase tracking-[0.2em]">Sistema de Gestão de Ouvintes</p><p className="text-sm text-genesis-muted">Rádio 88 FM</p></div>
+          <div><p className="font-display font-semibold uppercase tracking-[0.2em]">Ecossistema Digital 88FM</p><p className="text-sm text-genesis-muted">Rádio 88 FM</p></div>
         </div>
         <div className="relative max-w-xl">
           <span className="inline-flex items-center gap-2 rounded-md border border-genesis-border bg-accent px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-genesis-primary"><RadioTower className="h-4 w-4" /> Acesso interno</span>
@@ -79,7 +79,7 @@ export function LoginPage() {
 
       <section className="flex min-h-screen items-center justify-center p-5 sm:p-8">
         <div className="w-full max-w-md animate-fade-up">
-          <div className="mb-8 flex items-center gap-3 lg:hidden"><div className="grid h-12 w-12 place-items-center rounded-xl bg-genesis-text"><img src={logoRadio88} alt="Rádio 88 FM" className="h-9 w-9" /></div><div><p className="font-display text-sm font-semibold text-genesis-text">Sistema de Gestão de Ouvintes</p><p className="text-xs text-genesis-muted">Painel administrativo</p></div></div>
+          <div className="mb-8 flex items-center gap-3 lg:hidden"><div className="grid h-12 w-12 place-items-center rounded-xl bg-genesis-text"><img src={logoRadio88} alt="Rádio 88 FM" className="h-9 w-9" /></div><div><p className="font-display text-sm font-semibold text-genesis-text">Ecossistema Digital 88FM</p><p className="text-xs text-genesis-muted">Painel administrativo</p></div></div>
           <div className="rounded-xl border border-genesis-border bg-genesis-surface p-6 shadow-panel sm:p-8">
             <div className="grid h-12 w-12 place-items-center rounded-lg bg-accent text-genesis-primary"><Headphones className="h-6 w-6" /></div>
             <h2 className="mt-5 font-display text-3xl font-semibold text-genesis-text">{mode === "login" ? "Acesse sua conta" : "Recuperar acesso"}</h2>

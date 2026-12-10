@@ -68,3 +68,42 @@
 - Nao foi adicionado dominio personalizado ao Vercel nem alterada a rota de Production: a tentativa de salvar `api.radio88fm.com` foi bloqueada pelo controle de risco e requer confirmacao explicita do dominio e do DNS. O dominio atual no Vercel permanece somente `gestaoouvintes88fm-api.vercel.app`.
 - O commit de documentacao foi enviado para a branch remota, mas a criacao do PR no GitHub falhou: a sessao BrowserOS `mosaicolabs` nao e colaboradora do repositorio. Nao houve PR, merge ou deploy; nao foi usado outro usuario/metodo para contornar o controle de acesso.
 - A sincronizacao automatica/reconexao definitiva de Production continua pendente: concluir consentimento e branding do OAuth de Production, criar cliente e callback compativeis, configurar as credenciais somente em Production, reconectar a conta Mosaico e comprovar leitura real; observar a execucao inicial do Cron antes de declarar a automacao concluida.
+
+
+## 03/12/2026 - Plano 023: confiabilidade Calendar (implementacao local)
+
+- Migration 0040 e contratos de saude/outcome adicionam timestamps separados para tentativa, leitura completa e aplicacao editorial, codigos allowlisted e estados partial/failed/resync_required. HTTP 410 nao adianta last-success, nao apaga staging e sinaliza leitura integral necessaria.
+- Calendario separa metadados do evento Google da janela da enquete, inclusive dia inteiro e programa mapeado na origem. Filtro usa o programa do evento, nao metadado de enquete vinculada potencialmente obsoleto.
+- Reconciliacao conserva ID/slug em mudanca segura de enquete futura, agendada, sem resposta/edicao local, e valida conflito de edicao. Retiradas/terminais e itens protegidos nao sao reabertos nem sobrescritos.
+- Gestao separa consulta local de sync Google autorizada e expõe estados/reconexao/resultado; Institucional expira o CTA pelo endsAt mesmo em erro de rede e revalida ao voltar ao foco.
+- Validacao em Postgres Docker descartavel: duas migrations consecutivas e suite Calendar 5 arquivos/77 testes; typecheck/build API aprovados. Gestao 10 testes dirigidos e build; Institucional 2 testes dirigidos, TypeScript e build client; diff check aprovado.
+- Nao executados: sync real/reautorizacao, mutacao Google, migracao/deploy Preview ou Production, BrowserOS na nova build dos containers, tres ciclos de Cron ou observacao apos sete dias. Root cause de Production continua dependendo de logs Vercel/Google e deployment SHA. Containers operacionais preservados por contexto Compose ainda nao confirmado; nao houve commit/staging.
+
+### 03/12/2026 - Diagnostico confirmado e Preview exclusiva
+
+- BrowserOS confirmou API Production cd8f52a e Cron a cada cinco minutos com CALENDAR_RECONNECT_REQUIRED em ciclos consecutivos: reautorizacao e necessaria; Testing nao foi comprovado. Nenhum comando de sync/reatorizacao foi executado.
+- A pedido do titular, somente branch/Preview: codex/plan023-calendar-reliability, commit 237b437, construidos a partir da base de Production em repositorio temporario; 18 arquivos de Calendar e documentacao, sem planos de sorteios, Institutional ou mudancas preexistentes. Main/containers/bancos operacionais preservados.
+- API e painel Vercel Preview Ready. Painel https://gestaoouvintes88fm-g43hwxmij-mosaicolabs-4518s-projects.vercel.app/ abre login. Ainda nao homologado: falta vincular a nova API e env Calendar/banco da nova branch; nenhuma migration remota aplicada. Detalhes no runbook calendar-production-recovery.md.
+- Recorte isolado passou suite descartavel 77 testes/migrations duas vezes/build API, 22 testes de dominio e 10 testes/build painel. Titular ira conferir antes de autorizar continuidade; sem merge ou publicacao Production.
+
+## 07/12/2026 - Plano 024: Recepcao e encaminhamento manual de enquetes
+
+- Decomposicao em seis tarefas testaveis concluida antes da implementacao, conforme autorizacao e decisoes confirmadas pelo responsavel. Execucao planejada em Luna EXTRA ALTO; nao foram criados subagentes nesta rodada.
+- Migration aditiva 0041 registra somente `promotion.operations.read` e `poll.handoff.read`; nao concede grants. Leitura operacional por nova permissao se limita a sorteios, sem abrir campanhas gerais ou base de ouvintes. O trio legado continua compativel.
+- API adiciona consultas paginadas de inscritos e operacoes de sorteios, e consulta/preparacao auditada de participacoes por `radio_poll_submission.id`. Voto e mensagem so aparecem pelos respectivos FKs explicitos; escopo de programa exige host ativo; sessoes, DENY e grants globais sao revalidados.
+- A projecao nao infere registros legados nem inclui dados de contato/notas; campos de texto que contiverem e-mail, telefone ou CPF sao redigidos tambem no servidor. Auditoria guarda enquete e quantidade, sem texto, nomes ou IDs selecionados.
+- Painel adiciona rota Recepcao por permissao, consulta paginada de inscricoes, filtros restritos a sorteios e reuso das telas autorizadas de conferencia/entrega. No modo Recepcao, esconde gestao, apuracao, alocacao, contato e substituicao, mesmo se a conta tiver grants extras.
+- Enquetes permitem ate dez submissões, selecao por ID, previa em memoria com validade de dez minutos e copia manual. Troca de enquete/usuario, erro, expiracao e copia limpam selecao e previa; nao ha persistencia local nem chamada de envio.
+- API: 50 arquivos/359 testes passaram na suite geral (21 arquivos de integracao ignorados sem env de banco); integracao T024 em PostgreSQL descartavel aplicou migrations 0001-0041 duas vezes e passou 25/25; integracao existente de premios/entrega/idempotencia 12/12; etapa 6, 47 arquivos/349 testes. Typecheck/build aprovados. Painel: 42 arquivos/406 testes e build aprovados.
+- BrowserOS abriu nova aba, sem copiar `sessionStorage`: a porta Docker 5181 responde com bundle antigo e rota ausente; a fonte local em Vite redireciona `/recepcao` para `/login` sem sessao. Testes cobrem rota e fluxo autenticados, mas essa tela nao foi conferida visualmente com conta autenticada.
+- Nenhuma permissao/conta foi provisionada, nenhum grant foi escrito. Migration aplicada somente em bancos descartaveis; bancos e containers Docker persistentes, volumes, Preview, producao, WhatsApp, push e merge ficaram inalterados. Build painel ainda avisa que o chunk principal excede 500 kB.
+
+### 08/12/2026 - Rollout local do Plano 024 (concluído)
+
+- Backup integral pré-migration de `radio88_feed_preview`: `/Users/joaomvalente/.codex/worktrees/institucional-production-security/institucional/local-dev/plan017-rollout/database-before-plan024-20261208.dump`, 744,556 bytes, modo 600. Não houve leitura do conteúdo do dump.
+- API, painel e Institucional recompilados no Compose `radio88-feed`; migrations pendentes 0039, 0040 e 0041 aplicadas no startup. Worker e PostgreSQL preservados. Cinco containers healthy no último check.
+- Permissões `promotion.operations.read` e `poll.handoff.read` constam no catálogo, sem grants individuais adicionados. Suite geral não foi repetida; build TypeScript e teste runtime de storage local 3/3 rodaram dentro de `radio88-feed-api-1`, incluindo o header CORP `cross-origin`.
+- Storage local opt-in para capas usa somente `demo/sweepstakes`, validado pelo modo development, banco local Preview e host interno; a rota pública devolve WebP desse namespace. Nenhuma escrita externa em R2.
+- Pela UI autenticada foram publicados: Kit da Rádio 88 (`1d462559-f473-476e-97be-674a9c91b30a`, `http://127.0.0.1:8086/sorteio-demo-local-kit-radio`, aberto); Experiência Musical 88 (`4d9ce9fb-6120-458b-a3cd-82e1138b0c3f`, `http://127.0.0.1:8086/sorteio-demo-local-experiencia-musical`, início 2027-02-01 / upcoming); Café com a 88 (`0bbf8723-04ab-4ba5-a969-d810162fb562`, `http://127.0.0.1:8086/sorteio-demo-local-cafe-com-a-88`, encerrado). BrowserOS confirmou os três cards, capas e estados.
+- Smoke nos containers: catálogo e detalhe das três páginas 200; três imagens WebP 200 com CORP cross-origin; páginas Institucional 200; `sitemap-sorteios.xml` 200 com os três slugs. Consulta por IDs confirmou zero `promotion_entry` e zero `sweepstake_draw`. Kit está aberto e inscrições habilitadas somente na stack local em `127.0.0.1`; nenhuma inscrição fictícia foi criada.
+- API, painel, Institucional, worker e PostgreSQL healthy. Migrations 0039–0041 aplicadas; nenhuma conta/senha/grant novo. Sem Preview, produção, push ou merge.

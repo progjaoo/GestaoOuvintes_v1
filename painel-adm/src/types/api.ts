@@ -247,7 +247,8 @@ export interface InstitutionalBannerAsset {
 export type InstitutionalBannerActionType =
   | "none"
   | "external_url"
-  | "listener_registration_modal";
+  | "listener_registration_modal"
+  | "sweepstake_page";
 
 export interface InstitutionalBanner {
   id: string;
@@ -256,6 +257,9 @@ export interface InstitutionalBanner {
   placementKey: string;
   mediaAssetId: string;
   actionType: InstitutionalBannerActionType;
+  sweepstakeId?: string | null;
+  scrollToEntry?: boolean;
+  publicPath?: string | null;
   destinationUrl: string | null;
   openInNewTab: boolean;
   displayOrder: number;
@@ -276,6 +280,9 @@ export interface InstitutionalBannerInput {
   placementKey: string;
   mediaAssetId: string;
   actionType: InstitutionalBannerActionType;
+  sweepstakeId?: string | null;
+  scrollToEntry?: boolean;
+  publicPath?: string | null;
   destinationUrl: string | null;
   openInNewTab: boolean;
   active: boolean;

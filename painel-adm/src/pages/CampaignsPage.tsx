@@ -1,3 +1,9 @@
+import { Link } from "react-router-dom";
+import { PromotionPrizesDialog } from '@/components/prizes/PromotionPrizesDialog';
+import { canReadPrizes } from '@/components/prizes/prize-utils';
+import { PromotionDrawDialog } from '@/components/campaigns/PromotionDrawDialog';
+import { PromotionEntriesDialog } from '@/components/campaigns/PromotionEntriesDialog';
+import { PromotionRulesDialog } from '@/components/campaigns/PromotionRulesDialog';
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,6 +22,7 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import {
+  hasPermission,
   canCreateCampaign,
   canDrawSweepstake,
   canPublishCampaign,
@@ -83,10 +90,18 @@ function toCampaignApiFilters(filters: CampaignFilterForm): CampaignFilters {
 export function CampaignsPage() {
   usePageTitle("Campanhas");
   const { user } = useAuth();
+  const actorScope = JSON.stringify([user?.id, [...(user?.permissions ?? [])].sort()]);
+  const canReadAwards = canReadPrizes(user);
+  const [prizesCampaign, setPrizesCampaign] = useState<{ campaign: Campaign; actorScope: string } | null>(null);
+  const canReadApuration = ["campaign.read", "listener.read", "sweepstake.read"].every((permission) => hasPermission(user, permission));
+  const [apurationCampaign, setApurationCampaign] = useState<{ campaign: Campaign; actorScope: string } | null>(null);
+  const canReadEntries = hasPermission(user, "campaign.read") && hasPermission(user, "listener.read");
+  const [entriesCampaign, setEntriesCampaign] = useState<{ campaign: Campaign; actorScope: string } | null>(null);
   const queryClient = useQueryClient();
+  const [rulesCampaign,setRulesCampaign]=useState<{ campaign: Campaign; actorScope: string } | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
-  const [sweepstakeCampaign, setSweepstakeCampaign] = useState<Campaign | null>(null);
+  const [sweepstakeCampaign, setSweepstakeCampaign] = useState<{ campaign: Campaign; actorScope: string } | null>(null);
   const [filters, setFilters] = useState(emptyCampaignFilters);
 
   const canDraw = canDrawSweepstake(user);
@@ -104,13 +119,17 @@ export function CampaignsPage() {
   ].filter(Boolean).length;
 
   const campaignsQuery = useQuery({
-    queryKey: ["campaigns", apiFilters],
+    queryKey: ["campaigns", actorScope, apiFilters],
+    enabled: hasPermission(user, "campaign.read"),
+    gcTime: 0,
     queryFn: () => api.listCampaigns(apiFilters),
     refetchOnWindowFocus: true,
   });
 
   const placementsQuery = useQuery({
-    queryKey: ["campaign-placements"],
+    queryKey: ["campaign-placements", actorScope],
+    enabled: hasPermission(user, "campaign.read"),
+    gcTime: 0,
     queryFn: api.listCampaignPlacements,
     refetchOnWindowFocus: true,
   });
@@ -204,6 +223,7 @@ export function CampaignsPage() {
           description="Controle quando o formulário público pode receber cadastros e qual aviso de privacidade deve ser exibido."
           actions={
             <>
+              {canReadAwards && <Link className="inline-flex min-h-10 items-center rounded-md border border-genesis-border px-4 text-sm font-semibold hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-genesis-primary" to="/campanhas/operacao">Fila operacional</Link>}
               <Button
                 variant="outline"
                 onClick={() => void refreshCampaigns()}
@@ -365,14 +385,18 @@ export function CampaignsPage() {
                       {campaign.slug}
                     </p>
                   </div>
-                  {(canUpdate || canPublish || (campaign.type === "sweepstake" && canDraw)) && (
+                  {(canReadAwards || canReadApuration || canReadEntries || canUpdate || canPublish || (campaign.type === "sweepstake" && canDraw)) && (
                     <div className="mt-5 grid gap-2 sm:grid-cols-2">
+                      {canReadAwards && campaign.type === "sweepstake" && <Button variant="outline" onClick={() => setPrizesCampaign({ campaign, actorScope })}>Prêmios e entregas</Button>}
+                      {canReadApuration && campaign.type === "sweepstake" && <Button variant="outline" onClick={() => setApurationCampaign({ campaign, actorScope })}>Apuração</Button>}
+                      {canReadEntries && <Button variant="outline" onClick={() => setEntriesCampaign({ campaign, actorScope })}>Inscritos</Button>}
                       {canUpdate && (
                       <Button variant="outline" className="w-full" onClick={() => openEdit(campaign)}>
                         <Edit3 className="h-4 w-4" />
                         Editar
                       </Button>
                       )}
+                      {canUpdate && <Button variant="outline" onClick={()=>setRulesCampaign({ campaign, actorScope })}>Regulamento</Button>}
                       {canPublish && (
                       <Button
                         className="w-full"
@@ -387,12 +411,12 @@ export function CampaignsPage() {
                         <Button
                           variant="secondary"
                           className="w-full sm:col-span-2"
-                          onClick={() => setSweepstakeCampaign(campaign)}
+                          onClick={() => setSweepstakeCampaign({ campaign, actorScope })}
                           disabled={campaign.status !== "closed"}
                           title={campaign.status === "closed" ? "Realizar sorteio auditável" : "Encerre a campanha antes de sortear"}
                         >
                           <Trophy className="h-4 w-4" />
-                          Sortear
+                          Sorteio legado
                         </Button>
                       )}
                     </div>
@@ -423,10 +447,14 @@ export function CampaignsPage() {
         />
       )}
 
-      {sweepstakeCampaign && (
+      {prizesCampaign?.actorScope === actorScope && canReadAwards && <PromotionPrizesDialog key={`${actorScope}:${prizesCampaign.campaign.id}`} campaign={prizesCampaign.campaign} onClose={() => setPrizesCampaign(null)} />}
+      {apurationCampaign?.actorScope === actorScope && canReadApuration && <PromotionDrawDialog key={`${actorScope}:${apurationCampaign.campaign.id}`} campaign={apurationCampaign.campaign} onClose={() => setApurationCampaign(null)} />}
+      {entriesCampaign?.actorScope === actorScope && canReadEntries && <PromotionEntriesDialog key={`${actorScope}:${entriesCampaign.campaign.id}`} campaign={entriesCampaign.campaign} onClose={() => setEntriesCampaign(null)} />}
+      {rulesCampaign?.actorScope === actorScope && <PromotionRulesDialog key={rulesCampaign.campaign.id} campaign={rulesCampaign.campaign} onClose={()=>setRulesCampaign(null)} />}
+      {sweepstakeCampaign?.actorScope === actorScope && (
         <SweepstakeDrawDialog
           open
-          campaign={sweepstakeCampaign}
+          campaign={sweepstakeCampaign.campaign}
           onOpenChange={(open) => {
             if (!open) {
               setSweepstakeCampaign(null);
