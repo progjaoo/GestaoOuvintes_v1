@@ -188,3 +188,29 @@ describe('Google Calendar environment gates', () => {
     await expect(loadEnv()).rejects.toThrow('runtime Docker nao-producao');
   });
 });
+
+describe('Plan 025 Preview email environment gate', () => {
+  it('allows partial inherited Resend configuration on the exact isolated Preview branch', async () => {
+    configure({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_REF: 'codex/plan025-vercel-preview-20261210',
+      PLAN025_PREVIEW_DATABASE_URL: 'postgresql://preview.invalid/radio88_preview',
+      RESEND_API_KEY: 'inherited-preview-key',
+    });
+    const env = await loadEnv();
+    expect(env.VERCEL_GIT_COMMIT_REF).toBe('codex/plan025-vercel-preview-20261210');
+    expect(env.resendConfigured).toBe(false);
+    expect(env.RESEND_API_KEY).toBeUndefined();
+  });
+
+  it('continues rejecting partial Resend configuration on other Preview branches', async () => {
+    configure({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_REF: 'another-preview-branch',
+      RESEND_API_KEY: 'inherited-preview-key',
+    });
+    await expect(loadEnv()).rejects.toThrow('Resend exige RESEND_API_KEY');
+  });
+});

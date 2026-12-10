@@ -255,9 +255,11 @@ if (result.data.PUBLIC_POLLS_ENABLED && (!result.data.POLLS_ENABLED || !result.d
 }
 
 const resendConfigured = Boolean(
-  result.data.RESEND_API_KEY && result.data.RESEND_FROM_EMAIL && result.data.ADMIN_APP_BASE_URL,
+  !isPlan025PreviewBranch &&
+    result.data.RESEND_API_KEY && result.data.RESEND_FROM_EMAIL && result.data.ADMIN_APP_BASE_URL,
 );
 if (
+  !isPlan025PreviewBranch &&
   !resendConfigured &&
   (result.data.RESEND_API_KEY || result.data.RESEND_FROM_EMAIL || result.data.ADMIN_APP_BASE_URL)
 ) {
@@ -285,6 +287,9 @@ if (result.data.LISTENER_ACCOUNTS_ENABLED) {
 
 export const env = {
   ...result.data,
+  RESEND_API_KEY: isPlan025PreviewBranch ? undefined : result.data.RESEND_API_KEY,
+  RESEND_FROM_EMAIL: isPlan025PreviewBranch ? undefined : result.data.RESEND_FROM_EMAIL,
+  ADMIN_APP_BASE_URL: isPlan025PreviewBranch ? undefined : result.data.ADMIN_APP_BASE_URL,
   DATABASE_URL: selectedDatabaseUrl,
   PUBLIC_CONFIG_NAMESPACE: result.data.PUBLIC_CONFIG_NAMESPACE ?? "",
   FEED_NAMESPACE: result.data.FEED_NAMESPACE ?? "",
