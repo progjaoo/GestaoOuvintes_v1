@@ -7,8 +7,16 @@ const EMAIL_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
 const CPF_PATTERN = /(?<!\d)\d{3}(?:[.\s-]?\d{3}){2}[.\s-]?\d{2}(?!\d)/gu;
 const PHONE_PATTERN = /(?<!\d)(?:\+?55[ .-]?)?(?:\(?\d{2}\)?[ .-]?)?(?:9\d{4}|[2-5]\d{3})[ .-]?\d{4}(?!\d)/gu;
 
+function stripControlCharacters(value: string, preserveLineBreaks = false) {
+  return Array.from(value).filter(character => {
+    const code = character.charCodeAt(0);
+    if (preserveLineBreaks && (code === 0x09 || code === 0x0a)) return true;
+    return code > 0x1f && code !== 0x7f;
+  }).join('');
+}
+
 export function sanitizeHandoffField(value: string | null | undefined, fallback: string) {
-  const clean = value?.replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  const clean = value ? stripControlCharacters(value.replace(/[\r\n\t]+/g, ' ')).trim() : undefined;
   if (!clean) return fallback;
   return clean
     .replace(EMAIL_PATTERN, '[contato removido]')
@@ -17,7 +25,7 @@ export function sanitizeHandoffField(value: string | null | undefined, fallback:
 }
 
 export function sanitizeHandoffMessage(value: string | null) {
-  const clean = value?.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
+  const clean = value ? stripControlCharacters(value.replace(/\r\n?/g, '\n'), true).trim() : undefined;
   if (!clean) return 'Não enviada';
   return clean
     .replace(EMAIL_PATTERN, '[contato removido]')

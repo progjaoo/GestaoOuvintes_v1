@@ -66,7 +66,7 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: /entrar no painel/i }));
 
     expect(
-      await screen.findByRole("heading", { name: /cadastros de ouvintes/i }),
+      await screen.findByRole("heading", { name: /cadastros/i }),
     ).toBeVisible();
     await waitFor(() => {
       expect(sessionStorage.getItem("radio88_cadastros_admin_session")).toContain(

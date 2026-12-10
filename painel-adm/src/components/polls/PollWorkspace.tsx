@@ -45,7 +45,7 @@ export function PollWorkspace({ id, onBack, active = true }: { id: string; onBac
 function Workspace({ id, actorId, canRead, canResults, canMessages, onBack, active }: { id: string; actorId: string; canRead: boolean; canResults: boolean; canMessages: boolean; onBack?: () => void; active: boolean }) {
   const client = useQueryClient();
   const [refreshRequest,setRefreshRequest]=useState(0);
-  const [messageCount,setMessageCount]=useState<{loaded:number;hasMore:boolean}|null>(null);
+  const [,setMessageCount]=useState<{loaded:number;hasMore:boolean}|null>(null);
   const [reading,setReading]=useState(false);
   const onCountChange=useCallback((loaded:number,hasMore:boolean)=>setMessageCount(previous=>previous?.loaded===loaded&&previous.hasMore===hasMore?previous:{loaded,hasMore}),[]);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -77,7 +77,7 @@ function Workspace({ id, actorId, canRead, canResults, canMessages, onBack, acti
     <>
       {canResults && poll?.mode !== "message" && <PollResultsPanel id={id} compact refreshRequest={refreshRequest} collapsed={reading} />}
       {poll?.mode === "message" && <p className="poll-message-only text-sm text-muted-foreground">Esta enquete recebe apenas mensagens, sem votação.</p>}
-      {poll && <div className="poll-copy-question"><Button variant="outline" className="min-h-11" onClick={async () => { try { await navigator.clipboard.writeText(poll.question); toast.success("Pergunta copiada."); } catch { toast.error("Não foi possível copiar a pergunta."); } }}><Clipboard aria-hidden="true" />Copiar pergunta</Button><Button variant="ghost" className="min-h-11" aria-label="Atualizar enquete" disabled={detail.isFetching} onClick={() => { setRefreshRequest(value => value + 1); void detail.refetch(); }}><RefreshCw aria-hidden="true" />Atualizar</Button></div>}
+      {(poll || canResults || canMessages) && <div className="poll-copy-question">{poll && <Button variant="outline" className="min-h-11" onClick={async () => { try { await navigator.clipboard.writeText(poll.question); toast.success("Pergunta copiada."); } catch { toast.error("Não foi possível copiar a pergunta."); } }}><Clipboard aria-hidden="true" />Copiar pergunta</Button>}{(canResults || canMessages) && <Button variant="ghost" className="min-h-11" aria-label="Atualizar enquete" disabled={detail.isFetching} onClick={() => { setRefreshRequest(value => value + 1); if (canRead) void detail.refetch(); }}><RefreshCw aria-hidden="true" />Atualizar</Button>}</div>}
       {canMessages ? <div className="poll-participation-host flex min-h-0 min-w-0 flex-1 flex-col"><PollParticipationsPanel pollId={id} embedded refreshRequest={refreshRequest} onCountChange={onCountChange} onReadingChange={setReading} /></div> : <p className="p-6 text-sm text-muted-foreground">Seu perfil não possui acesso às participações desta enquete.</p>}
       {!canMessages && !canResults && <p className="px-6 pb-6 text-sm text-muted-foreground">A consulta de votos requer poll.results.read e a de mensagens requer participation.read.</p>}
     </>

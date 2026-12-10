@@ -83,7 +83,7 @@ describe("Phase5 prêmios e entregas", () => {
     auth.user.permissions = [...reads, "promotion.prize.manage"];
     vi.mocked(api.getPromotionPrizes).mockResolvedValue({ enabled: false, items: [prize] });
     open();
-    expect(await screen.findByText(/Operação de prêmios desabilitada/)).toBeVisible();
+    expect(await screen.findByText("Operação temporariamente desabilitada")).toBeVisible();
     expect(screen.getByRole("button", { name: "Configurar prêmio" })).toBeDisabled();
   });
   it("configures prize with explicit deadline in Brasilia and no invented default location", async () => {
@@ -201,7 +201,7 @@ describe("Phase5 prêmios e entregas", () => {
     auth.user = { id: "other", permissions: reads };
     vi.mocked(api.getPromotionPrizes).mockReturnValue(new Promise(() => {}));
     view.update();
-    expect(screen.getByRole("status")).toHaveTextContent("Carregando prêmios");
+    expect(screen.getByRole("status")).toHaveTextContent("Carregando contemplados e entregas");
     view.unmount();
     await waitFor(() => expect(view.client.getQueryCache().getAll()).toHaveLength(0));
   });

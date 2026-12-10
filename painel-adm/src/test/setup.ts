@@ -18,3 +18,11 @@ if (!window.matchMedia) {
     })),
   });
 }
+
+// jsdom has no layout scrolling; Radix Select uses this browser API for focus.
+if (!HTMLElement.prototype.scrollIntoView) {
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
+}

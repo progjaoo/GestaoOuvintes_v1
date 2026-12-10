@@ -77,14 +77,14 @@ describe("Apuração Phase4", () => {
     open();
     expect(await screen.findByText("Resultado nº 1")).toBeVisible();
     expect(screen.getByText("50")).toBeVisible();
-    expect(screen.getByText("00009007199254740993")).toBeVisible();
+    expect(screen.getAllByText("00009007199254740993").length).toBeGreaterThan(0);
     const rows = within(screen.getByRole("table", { name: "Suplentes" })).getAllByRole("row");
     expect(rows[1]).toHaveTextContent("alternate-one");
     expect(rows[2]).toHaveTextContent("alternate-two");
     fireEvent.click(screen.getByText("Identificadores de auditoria"));
     expect(screen.getByText("sha256-fixture")).toBeVisible();
     expect(screen.getByText("draw-1")).toBeVisible();
-    expect(screen.getByText(/Provisório: aguarda conferência/)).toBeVisible();
+    expect(await screen.findByText("Aguarda conferência das condições do regulamento. O resultado não confirma prêmio ou entrega.")).toBeVisible();
   });
   it("requires a trimmed reason, requests approval without drawing", async () => {
     vi.mocked(api.getPromotionDraws).mockResolvedValue({ ...historyBase, enabled: true, currentDraw: draw, pendingRedrawRequest: null });

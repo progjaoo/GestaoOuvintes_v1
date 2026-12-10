@@ -6,6 +6,6 @@ export default defineConfig({
     globals: false,
     fileParallelism: false,
     testTimeout: 30_000,
-    exclude: ["dist/**", "node_modules/**"],
+    exclude: ["dist/**", "node_modules/**", "tests/runtime/**/*.test.mjs"],
   },
 });

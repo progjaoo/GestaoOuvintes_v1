@@ -58,13 +58,13 @@ function ReceptionEntries({ actorScope }: { actorScope: string }) {
   const [page, setPage] = useState(1);
   const [draftSearch, setDraftSearch] = useState('');
   const [search, setSearch] = useState('');
-  useEffect(() => {
-    if (!campaignId && promotions.data?.items[0]) setCampaignId(promotions.data.items[0].id);
-  }, [campaignId, promotions.data?.items]);
+  const selectedCampaignId = promotions.data?.items.some(item => item.id === campaignId)
+    ? campaignId
+    : promotions.data?.items[0]?.id ?? null;
   const entries = useQuery({
-    queryKey: ['reception-entries', actorScope, campaignId, { page, pageSize: PAGE_SIZE, q: search || undefined }],
-    queryFn: ({ signal }) => api.listReceptionEntries(campaignId!, { page, pageSize: PAGE_SIZE, q: search || undefined }, signal),
-    enabled: Boolean(campaignId), gcTime: 0, retry: false,
+    queryKey: ['reception-entries', actorScope, selectedCampaignId, { page, pageSize: PAGE_SIZE, q: search || undefined }],
+    queryFn: ({ signal }) => api.listReceptionEntries(selectedCampaignId!, { page, pageSize: PAGE_SIZE, q: search || undefined }, signal),
+    enabled: Boolean(selectedCampaignId), gcTime: 0, retry: false,
   });
   function submitSearch(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setPage(1); setSearch(draftSearch.trim()); }
 
@@ -73,7 +73,7 @@ function ReceptionEntries({ actorScope }: { actorScope: string }) {
   return <section aria-label="Inscrições de sorteios" className="space-y-4">
     {!promotions.data.items.length ? <p>Nenhum sorteio com inscrições está disponível para esta conta.</p> : <>
       <div className="grid gap-4 sm:grid-cols-[minmax(14rem,1fr)_minmax(20rem,2fr)] sm:items-end">
-        <Field label="Sorteio" htmlFor="reception-campaign"><Select id="reception-campaign" value={campaignId ?? ''} onChange={(event) => { setCampaignId(event.target.value); setPage(1); }}>
+        <Field label="Sorteio" htmlFor="reception-campaign"><Select id="reception-campaign" value={selectedCampaignId ?? ''} onChange={(event) => { setCampaignId(event.target.value); setPage(1); }}>
           {promotions.data.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </Select></Field>
         <form aria-label="Filtrar inscrições" onSubmit={submitSearch} className="flex items-end gap-2"><Field label="Buscar por nome ou localidade" htmlFor="reception-search" className="min-w-0 flex-1"><Input id="reception-search" value={draftSearch} onChange={event => setDraftSearch(event.target.value)} maxLength={100} /></Field><Button type="submit">Buscar</Button></form>
@@ -125,13 +125,13 @@ function ReceptionPollHandoff({ actorScope }: { actorScope: string }) {
   });
   const formattedPreview = useMemo(() => preview && selectedPoll ? formatPollHandoff(selectedPoll.programName, selectedPoll.question, preview.items) : '', [preview, selectedPoll]);
 
+  const previewExpiresAt = preview?.expiresAt;
   useEffect(() => {
-    if (!preview) return;
-    const delay = Date.parse(preview.expiresAt) - Date.now();
-    if (delay <= 0) { setPreview(null); setSelectedIds([]); setNotice('A prévia expirou. Selecione novamente.'); return; }
+    if (!previewExpiresAt) return;
+    const delay = Math.max(0, Date.parse(previewExpiresAt) - Date.now());
     const timer = window.setTimeout(() => { setPreview(null); setSelectedIds([]); setNotice('A prévia expirou. Selecione novamente.'); }, delay);
     return () => window.clearTimeout(timer);
-  }, [preview?.expiresAt]);
+  }, [previewExpiresAt]);
 
   function selectPoll(id: string) { setSelectedPollId(id); setSelectedIds([]); setPreview(null); setNotice(''); prepare.reset(); }
   function toggleSubmission(id: string, checked: boolean) {
