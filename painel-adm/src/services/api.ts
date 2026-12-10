@@ -1,3 +1,9 @@
+import type { Sweepstake, SweepstakeDraft, SweepstakeFilters, SweepstakeList, SweepstakeCommand, SweepstakeAsset, SweepstakeHistory, SweepstakeAdoptionInventory } from "@/types/sweepstakes";
+import type { PromotionOperationFilters, PromotionOperationsResponse } from "@/types/promotion-operations";
+import type { PromotionPrizeInput, PromotionPrizesResponse, PromotionAwardsResponse, PromotionAwardDetail, PromotionPrize, PromotionAward, AwardVerificationInput, AwardContactInput, AwardContact, PrizeDelivery, AwardDeliveryInput } from "@/types/promotion-prizes";
+import type { PromotionDraw, PromotionDrawStatus, PromotionRedrawRequest, PromotionRulesResponse, PromotionRuleInput } from "@/types/promotion-draws";
+import type { PromotionEntryFilters, PromotionEntriesResponse } from "@/types/promotion-entries";
+import type { ReceptionEntryListResponse, ReceptionPollListResponse, ReceptionPromotionListResponse, PollHandoffPreviewResponse, PollHandoffSubmissionListResponse } from "@/types/reception";
 import { getAccessToken } from "@/services/session";
 import type {
   AdminUser,
@@ -25,6 +31,7 @@ import type {
   SweepstakeStatusResponse,
 } from "@/types/api";
 import type { EditorialCategory, EditorialMediaAsset, EditorialMediaPreview, EditorialPost, EditorialRevisionInput } from "@/types/feed";
+import type { ListenerDetailResponse, ListenerFilters, ListenerListResponse } from "@/types/listeners";
 import type {
   CalendarOAuthStatus,
   CalendarProgram,
@@ -192,6 +199,94 @@ async function download(path: string, fallbackName: string): Promise<void> {
 }
 
 export const api = {
+  listSweepstakes(filters: SweepstakeFilters, signal?: AbortSignal) {
+    const query = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => { if (value !== undefined && value !== "") query.set(key, String(value)); });
+    return request<SweepstakeList>(`/api/admin/sweepstakes?${query}`, { signal, cache: "no-store" });
+  },
+  getSweepstake(id: string, signal?: AbortSignal) { return request<{ item: Sweepstake }>(`/api/admin/sweepstakes/${encodeURIComponent(id)}`, { signal, cache: "no-store" }); },
+  saveSweepstake(id: string | null, draft: SweepstakeDraft, expectedVersion: number | undefined, key: string) {
+    return request<{ replayed: boolean; item: Sweepstake }>(`/api/admin/sweepstakes${id ? "/" + encodeURIComponent(id) : ""}`, { method: id ? "PUT" : "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(id ? { ...draft, expectedVersion } : draft), cache: "no-store" });
+  },
+  commandSweepstake(id: string, action: SweepstakeCommand, expectedVersion: number, key: string) {
+    const entries = ["open", "pause", "close"].includes(action);
+    return request<{ replayed: boolean; item: Sweepstake }>(`/api/admin/sweepstakes/${encodeURIComponent(id)}/${entries ? "entries" : action}`, { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ expectedVersion, ...(entries ? { action } : {}) }), cache: "no-store" });
+  },
+  getSweepstakeHistory(id: string, signal?: AbortSignal) { return request<{ items: SweepstakeHistory[] }>(`/api/admin/sweepstakes/${encodeURIComponent(id)}/history`, { signal, cache: "no-store" }); },
+  getSweepstakeAdoption(signal?: AbortSignal) { return request<SweepstakeAdoptionInventory>("/api/admin/sweepstakes/adoption", { signal, cache: "no-store" }); },
+  adoptSweepstakes(campaignIds: string[], expectedFingerprint: string, key: string) { return request<{ replayed: boolean; adoptedIds: string[] }>("/api/admin/sweepstakes/adoption", { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ campaignIds, expectedFingerprint }), cache: "no-store" }); },
+  uploadSweepstakeAsset(file: File) { const body = new FormData(); body.append("file", file); return request<SweepstakeAsset>("/api/admin/sweepstakes/assets", { method: "POST", body, cache: "no-store" }); },
+  listPromotionEntries(id: string, filters: PromotionEntryFilters = { page: 1, pageSize: 20 }, signal?: AbortSignal) {
+    return request<PromotionEntriesResponse>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-entries${toQueryString({ ...filters, pageSize: Math.min(50, filters.pageSize) })}`, { signal, cache: "no-store" });
+  },
+  getPromotionRules(id: string, signal?: AbortSignal) { return request<PromotionRulesResponse>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-rules`, { signal, cache: "no-store" }); },
+  setPromotionRules(id: string, input: PromotionRuleInput) { return request<{version:number}>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-rules`, { method: "PUT", body: JSON.stringify(input) }); },
+  getPromotionOperations(filters: PromotionOperationFilters = { page: 1, pageSize: 20 }, signal?: AbortSignal) {
+    return request<PromotionOperationsResponse>(`/api/admin/promotion-operations${toQueryString(filters)}`, { signal, cache: "no-store" });
+  },
+  listReceptionPromotions(filters: { page: number; pageSize: number } = { page: 1, pageSize: 20 }, signal?: AbortSignal) {
+    return request<ReceptionPromotionListResponse>(`/api/admin/reception/promotions${toQueryString({ ...filters, pageSize: Math.min(50, filters.pageSize) })}`, { signal, cache: "no-store" });
+  },
+  listReceptionEntries(id: string, filters: { page: number; pageSize: number; q?: string; status?: string }, signal?: AbortSignal) {
+    return request<ReceptionEntryListResponse>(`/api/admin/reception/promotions/${encodeURIComponent(id)}/entries${toQueryString({ ...filters, pageSize: Math.min(50, filters.pageSize) })}`, { signal, cache: "no-store" });
+  },
+  listReceptionPolls(filters: { after?: string; limit: number } = { limit: 20 }, signal?: AbortSignal) {
+    return request<ReceptionPollListResponse>(`/api/admin/reception/polls${toQueryString({ ...filters, limit: Math.min(50, filters.limit) })}`, { signal, cache: "no-store" });
+  },
+  listReceptionPollSubmissions(pollId: string, filters: { after?: string; limit: number } = { limit: 50 }, signal?: AbortSignal) {
+    return request<PollHandoffSubmissionListResponse>(`/api/admin/reception/polls/${encodeURIComponent(pollId)}/submissions${toQueryString({ ...filters, limit: Math.min(50, filters.limit) })}`, { signal, cache: "no-store" });
+  },
+  preparePollHandoff(pollId: string, input: { submissionIds: string[] }) {
+    return request<PollHandoffPreviewResponse>(`/api/admin/reception/polls/${encodeURIComponent(pollId)}/handoff-preview`, { method: "POST", body: JSON.stringify(input), cache: "no-store" });
+  },
+  getListenerPromotionAwards(listenerId: string, filters: PromotionOperationFilters = { page: 1, pageSize: 20 }, signal?: AbortSignal) {
+    return request<PromotionOperationsResponse>(`/api/admin/listeners/${encodeURIComponent(listenerId)}/promotion-awards${toQueryString(filters)}`, { signal, cache: "no-store" });
+  },
+  getPromotionPrizes(id: string, signal?: AbortSignal) {
+    return request<PromotionPrizesResponse>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-prizes`, { signal, cache: "no-store" });
+  },
+  savePromotionPrize(id: string, prizeId: string | null, input: PromotionPrizeInput & { expectedVersion?: number }, token: string) {
+    return request<{ replayed: boolean; prize: PromotionPrize }>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-prizes${prizeId ? `/${encodeURIComponent(prizeId)}` : ""}`, { method: prizeId ? "PUT" : "POST", headers: { "Idempotency-Key": token }, body: JSON.stringify(input) });
+  },
+  getPromotionAwards(id: string, filters: { page: number; pageSize: number }, signal?: AbortSignal) {
+    return request<PromotionAwardsResponse>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-awards${toQueryString(filters)}`, { signal, cache: "no-store" });
+  },
+  allocatePromotionAward(id: string, input: { prizeId: string; drawId: string; receipt: string }, token: string) {
+    return request<{ replayed: boolean; award: PromotionAward }>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-awards`, { method: "POST", headers: { "Idempotency-Key": token }, body: JSON.stringify(input) });
+  },
+  getPromotionAward(id: string, awardId: string, signal?: AbortSignal) {
+    return request<PromotionAwardDetail>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-awards/${encodeURIComponent(awardId)}`, { signal, cache: "no-store" });
+  },
+  verifyPromotionAward(id: string, awardId: string, input: AwardVerificationInput, token: string) {
+    return request<{ replayed: boolean; award: PromotionAward }>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-awards/${encodeURIComponent(awardId)}/verification`, { method: "PUT", headers: { "Idempotency-Key": token }, body: JSON.stringify(input) });
+  },
+  contactPromotionAward(id: string, awardId: string, input: AwardContactInput, token: string) {
+    return request<{ replayed: boolean; contactAttempt: AwardContact }>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-awards/${encodeURIComponent(awardId)}/contact-attempts`, { method: "POST", headers: { "Idempotency-Key": token }, body: JSON.stringify(input) });
+  },
+  replacePromotionAward(id: string, awardId: string, input: { expectedVersion: number; reason: string }, token: string) {
+    return request<{ replayed: boolean; award: PromotionAward; previousAward: PromotionAward }>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-awards/${encodeURIComponent(awardId)}/replace-by-next-alternate`, { method: "POST", headers: { "Idempotency-Key": token }, body: JSON.stringify(input) });
+  },
+  deliverPromotionAward(id: string, awardId: string, input: AwardDeliveryInput, token: string) {
+    return request<{ replayed: boolean; delivery: PrizeDelivery }>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-awards/${encodeURIComponent(awardId)}/delivery`, { method: "POST", headers: { "Idempotency-Key": token }, body: JSON.stringify(input) });
+  },
+  getPromotionDraws(id: string, filters: { page: number; pageSize: number } = { page: 1, pageSize: 20 }, signal?: AbortSignal) {
+    return request<PromotionDrawStatus>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-draws${toQueryString(filters)}`, { signal, cache: "no-store" });
+  },
+  drawPromotion(id: string, ruleVersion: number, token: string) {
+    return request<{ replayed: boolean; draw: PromotionDraw }>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-draws`, { method: "POST", headers: { "Idempotency-Key": token }, body: JSON.stringify({ ruleVersion }) });
+  },
+  requestPromotionRedraw(id: string, previousDrawId: string, reason: string, token: string) {
+    return request<{ replayed: boolean; request: PromotionRedrawRequest }>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-redraw-requests`, { method: "POST", headers: { "Idempotency-Key": token }, body: JSON.stringify({ previousDrawId, reason }) });
+  },
+  approvePromotionRedraw(id: string, requestId: string, token: string) {
+    return request<{ replayed: boolean; draw: PromotionDraw }>(`/api/admin/campaigns/${encodeURIComponent(id)}/promotion-redraw-requests/${encodeURIComponent(requestId)}/approve`, { method: "POST", headers: { "Idempotency-Key": token }, body: JSON.stringify({}) });
+  },
+  listListeners(filters: ListenerFilters = { page: 1, pageSize: 20 }, signal?: AbortSignal) {
+    return request<ListenerListResponse>(`/api/admin/listeners${toQueryString(filters)}`, { signal, cache: "no-store" });
+  },
+  getListener(id: string, signal?: AbortSignal, history?: { page: number; pageSize: number }) {
+    return request<ListenerDetailResponse>(`/api/admin/listeners/${encodeURIComponent(id)}${history ? toQueryString(history) : ""}`, { signal, cache: "no-store" });
+  },
   listParticipations(filters: import('@/types/participations').ParticipationFilters = {}, signal?: AbortSignal) {
     return request<{items: import('@/types/participations').ProgramParticipation[]; nextCursor: string | null}>(`/api/admin/participations${toQueryString(filters)}`, { signal, cache: "no-store" });
   },
@@ -201,10 +296,10 @@ export const api = {
   moderateParticipation(id: string, input: import('@/types/participations').ParticipationModeration, signal?: AbortSignal) {
     return request<import('@/types/participations').ProgramParticipation>(`/api/admin/participations/${encodeURIComponent(id)}/moderation`, {method: 'PATCH', body: JSON.stringify(input), signal});
   },
-  listPolls(filters: { programId?: string; state?: string; after?: string } = {}) {
-    return request<{ items: import('@/types/polls').Poll[]; nextCursor: string | null }>(`/api/admin/polls${toQueryString(filters)}`);
+  listPolls(filters: { programId?: string; state?: string; after?: string; q?: string; edition?: string } = {}, signal?: AbortSignal) {
+    return request<{ items: import('@/types/polls').Poll[]; nextCursor: string | null }>(`/api/admin/polls${toQueryString(filters)}`, { signal, cache: "no-store" });
   },
-  getPoll(id: string) { return request<import('@/types/polls').Poll>(`/api/admin/polls/${encodeURIComponent(id)}`); },
+  getPoll(id: string, signal?: AbortSignal) { return request<import('@/types/polls').Poll>(`/api/admin/polls/${encodeURIComponent(id)}`, { signal, cache: "no-store" }); },
   createPoll(programId: string, input: import('@/types/polls').PollInput) {
     return request<import('@/types/polls').Poll>(`/api/admin/programs/${encodeURIComponent(programId)}/polls`, { method: 'POST', body: JSON.stringify(input) });
   },

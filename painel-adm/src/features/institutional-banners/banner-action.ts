@@ -14,10 +14,16 @@ export function buildInstitutionalBannerAction(
   actionType: InstitutionalBannerActionType,
   destinationUrl: string,
   openInNewTab: boolean,
+  sweepstakeId?: string,
+  scrollToEntry = false,
 ): Pick<
   InstitutionalBannerInput,
-  "actionType" | "destinationUrl" | "openInNewTab"
+  "actionType" | "destinationUrl" | "openInNewTab" | "sweepstakeId" | "scrollToEntry"
 > {
+  if (actionType === "sweepstake_page") {
+    if (!sweepstakeId) throw new Error("Selecione um sorteio publicado.");
+    return { actionType, destinationUrl: null, openInNewTab: false, sweepstakeId, scrollToEntry };
+  }
   if (actionType !== "external_url") {
     return {
       actionType,
@@ -42,6 +48,7 @@ export const institutionalBannerActionLabels: Record<
   InstitutionalBannerActionType,
   string
 > = {
+  sweepstake_page: "Abrir página de sorteio",
   none: "Sem ação",
   external_url: "Abrir link externo",
   listener_registration_modal: "Abrir modal de cadastro/sorteio",

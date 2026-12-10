@@ -82,9 +82,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 describe("Workspace da enquete", () => {
-  it("exibe barras com os agregados reais e não carrega mensagens na aba de resultados", async () => {
+  it("exibe votos e participações juntos quando as permissões permitem", async () => {
     const view = open();
-    expect(await screen.findByText("Total de votos: 4")).toBeVisible();
+    expect(await screen.findByText("4 votos")).toBeVisible();
     expect(screen.getByRole("progressbar", { name: "Sim" })).toHaveAttribute(
       "aria-valuenow",
       "75",
@@ -93,10 +93,10 @@ describe("Workspace da enquete", () => {
       "aria-valuenow",
       "25",
     );
-    expect(api.listParticipations).not.toHaveBeenCalled();
+    expect(api.listParticipations).toHaveBeenCalledTimes(1);
     expect(api.getPoll).not.toHaveBeenCalled();
     fireEvent.click(
-      screen.getByRole("button", { name: "Atualizar resultados" }),
+      screen.getByRole("button", { name: "Atualizar enquete" }),
     );
     await waitFor(() => expect(api.pollResults).toHaveBeenCalledTimes(2));
     view.unmount();
@@ -107,7 +107,7 @@ describe("Workspace da enquete", () => {
     const view = open(
       "/enquetes/poll-1/resultados?pollId=outro&state=rejected",
     );
-    expect(await screen.findByText("Maria — Centro")).toBeVisible();
+    expect(await screen.findByText("Maria")).toBeVisible();
     expect(screen.getByText("<b>Minha mensagem privada</b>")).toBeVisible();
     expect(document.querySelector("b")).toBeNull();
     expect(
@@ -115,7 +115,7 @@ describe("Workspace da enquete", () => {
     ).not.toBeInTheDocument();
     expect(api.pollResults).not.toHaveBeenCalled();
     expect(api.listParticipations).toHaveBeenCalledWith(
-      { pollId: "poll-1", after: undefined },
+      { pollId: "poll-1", order: "newest", after: undefined },
       expect.any(AbortSignal),
     );
     expect(screen.queryByText(/Nota legada/)).not.toBeInTheDocument();
@@ -133,38 +133,23 @@ describe("Workspace da enquete", () => {
   it("poll.results.read não concede participation.read", async () => {
     actor.user.permissions = ["poll.results.read"];
     open();
-    await screen.findByText("Total de votos: 4");
+    await screen.findByText("4 votos");
     expect(
       screen.queryByRole("tab", { name: "Mensagens" }),
     ).not.toBeInTheDocument();
     expect(api.listParticipations).not.toHaveBeenCalled();
   });
-  it("troca de aba desmonta e descarta os dados privados", async () => {
+  it("abre a participação no próprio painel sem ocultar os votos", async () => {
     const view = open();
-    await screen.findByText("Total de votos: 4");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Mensagens" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    await screen.findByText("Maria — Centro");
-    expect(
-      view.client
-        .getQueryCache()
-        .findAll({ queryKey: ["poll-private", "actor", "poll-1", "results"] }),
-    ).toHaveLength(0);
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Resultados" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    await screen.findByText("Total de votos: 4");
-    expect(
-      JSON.stringify(
-        view.client
-          .getQueryCache()
-          .getAll()
-          .map((q) => q.state.data),
-      ),
-    ).not.toContain("Minha mensagem privada");
+    await screen.findByText("4 votos");
+    fireEvent.click(await screen.findByRole("button", {name:/Abrir participação de Maria/}));
+    expect(await screen.findByRole("heading", {name:"Maria"})).toBeVisible();
+    expect(screen.getByRole("progressbar", {name:"Sim",hidden:true})).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Voltar às participações"}));
+    expect(screen.getByRole("button",{name:/Abrir participação de Maria/})).toHaveFocus();
+    view.unmount();
+    expect(view.client.getQueryCache().getAll()).toHaveLength(0);
   });
   it("cancela consulta e ignora resposta atrasada ao sair", async () => {
     let resolve!: (
@@ -188,15 +173,15 @@ describe("Workspace da enquete", () => {
   it("remove conteúdo e cache após erro de acesso no refresh", async () => {
     actor.user.permissions = ["participation.read"];
     const view = open();
-    await screen.findByText("Maria — Centro");
+    await screen.findByText("Maria");
     vi.mocked(api.listParticipations).mockRejectedValue(
       new ApiError(403, "DENIED", "Acesso revogado"),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Atualizar mensagens" }),
+      screen.getByRole("button", { name: "Atualizar enquete" }),
     );
-    await screen.findByText(/Acesso revogado/);
-    expect(screen.queryByText("Maria — Centro")).not.toBeInTheDocument();
+    await screen.findByText(/Acesso às participações indisponível/);
+    expect(screen.queryByText("Maria")).not.toBeInTheDocument();
     expect(
       JSON.stringify(
         view.client
@@ -205,6 +190,23 @@ describe("Workspace da enquete", () => {
           .map((q) => q.state.data),
       ),
     ).not.toContain("Minha mensagem privada");
+  });
+  it("falha de poll.read não bloqueia a capacidade independente de mensagens", async () => {
+    actor.user.permissions = ["poll.read", "participation.read"];
+    vi.mocked(api.getPoll).mockRejectedValue(new ApiError(404,"POLL_NOT_FOUND","Metadados indisponíveis"));
+    open();
+    expect(await screen.findByText("Maria")).toBeVisible();
+    expect(await screen.findByText(/Metadados indisponíveis/)).toBeVisible();
+    expect(api.pollResults).not.toHaveBeenCalled();
+  });
+  it("atualização única recarrega votos e mensagens sem exigir poll.read", async () => {
+    open();
+    await screen.findByText("4 votos");
+    await screen.findByText("Maria");
+    fireEvent.click(screen.getByRole("button", {name:"Atualizar enquete"}));
+    await waitFor(()=>expect(api.pollResults).toHaveBeenCalledTimes(2));
+    await waitFor(()=>expect(api.listParticipations).toHaveBeenCalledTimes(2));
+    expect(api.getPoll).not.toHaveBeenCalled();
   });
   it("sem grants não solicita dados privados", () => {
     actor.user.permissions = [];

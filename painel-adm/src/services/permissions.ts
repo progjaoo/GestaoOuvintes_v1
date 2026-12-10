@@ -24,6 +24,8 @@ export function canPublishCampaign(user: AdminUser | null | undefined) {
 
 export function getDefaultAdminPath(user: AdminUser | null | undefined) {
   const candidates = [
+    ["sweepstake.page.read", "/sorteios"],
+    ["sweepstake.page.edit", "/sorteios/novo"],
     ["listener.read", "/ouvintes/cadastros"],
     ["campaign.read", "/campanhas"],
     ["institutional_banner.read", "/banners-institucionais"],
@@ -35,6 +37,8 @@ export function getDefaultAdminPath(user: AdminUser | null | undefined) {
     ["poll.read", "/enquetes"],
     ["poll.results.read", "/enquetes"],
     ["participation.read", "/enquetes"],
+    ["promotion.operations.read", "/recepcao"],
+    ["poll.handoff.read", "/recepcao"],
   ] as const;
 
   const standardPath = candidates.find(([permission]) => hasPermission(user, permission))?.[1];

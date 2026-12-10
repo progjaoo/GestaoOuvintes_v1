@@ -1,3 +1,4 @@
+import {validateSweepstakeBanner,resolveSweepstakeBanners} from '../modules/sweepstakes/banner-destination.js';
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { env } from "../config/env.js";
@@ -77,7 +78,7 @@ async function orphanUnusedAsset(tx: BannerTransaction, assetId: string) {
   const [reference] = await tx.select({ id: institutionalBanners.id }).from(institutionalBanners)
     .where(and(eq(institutionalBanners.mediaAssetId, assetId), isNull(institutionalBanners.deletedAt)))
     .limit(1);
-  if (!reference) {
+  if (!reference && !(await tx.execute(sql`SELECT 1 FROM sweepstake_asset WHERE asset_id=${assetId}`)).rows.length) {
     await tx.update(mediaAssets).set({ status: "orphaned", updatedAt: new Date() })
       .where(eq(mediaAssets.id, assetId));
   }
@@ -149,6 +150,8 @@ const bannerSelection = {
   mediaAssetId: institutionalBanners.mediaAssetId,
   actionType: institutionalBanners.actionType,
   destinationUrl: institutionalBanners.destinationUrl,
+  sweepstakeId: institutionalBanners.sweepstakeId,
+  scrollToEntry: institutionalBanners.scrollToEntry,
   openInNewTab: institutionalBanners.openInNewTab,
   displayOrder: institutionalBanners.displayOrder,
   active: institutionalBanners.active,
@@ -185,6 +188,7 @@ export async function listPublicInstitutionalBanners(placementKey: string) {
     const snapshot = await readPublicConfigSnapshot();
     return {
       ...getSnapshotBanners(snapshot, placementKey),
+      items:await resolveSweepstakeBanners(getSnapshotBanners(snapshot,placementKey).items),
       cacheControl: publicConfigCacheControl(snapshot),
     };
   }
@@ -210,17 +214,18 @@ export async function listPublicInstitutionalBanners(placementKey: string) {
   return {
     version,
     cacheControl: PUBLIC_CACHE_CONTROL,
-    items: rows.map((row) => ({
+    items: await resolveSweepstakeBanners(rows.map((row) => ({
       id: row.id,
       title: row.title,
       altText: row.altText,
       imageUrl: publicUrl(row.objectKey) as string,
       actionType: row.actionType,
+      sweepstakeId:row.sweepstakeId,scrollToEntry:row.scrollToEntry,
       destinationUrl: row.destinationUrl,
       openInNewTab: row.openInNewTab,
       order: row.displayOrder,
       isPrimary: env.INSTITUTIONAL_PRIMARY_BANNER_ENABLED && row.isPrimary,
-    })),
+    }))),
   };
 }
 
@@ -232,6 +237,8 @@ export async function createInstitutionalBannerFromR2Object(
     objectKey: string;
     actionType: InstitutionalBannerActionType;
     destinationUrl: string | null;
+    sweepstakeId?:string|null;
+    scrollToEntry?:boolean;
     openInNewTab: boolean;
     active: boolean;
     isPrimary?: boolean;
@@ -244,6 +251,7 @@ export async function createInstitutionalBannerFromR2Object(
 
   const object = normalizeExistingObjectKey(input.objectKey);
   const action = institutionalBannerActionStateSchema.parse(input);
+  await validateSweepstakeBanner(action);
   validatePrimaryChoice(input.isPrimary, input.active, input.placementKey);
 
   return db.transaction(async (tx) => {
@@ -284,6 +292,8 @@ export async function createInstitutionalBannerFromR2Object(
       placementKey: input.placementKey,
       mediaAssetId: asset.id,
       actionType: action.actionType,
+      sweepstakeId:action.actionType==='sweepstake_page'?action.sweepstakeId:null,
+      scrollToEntry:action.actionType==='sweepstake_page'?action.scrollToEntry:false,
       destinationUrl: action.destinationUrl,
       openInNewTab: action.openInNewTab,
       active: input.active,
@@ -371,6 +381,8 @@ export async function createInstitutionalBanner(
     mediaAssetId: string;
     actionType: InstitutionalBannerActionType;
     destinationUrl: string | null;
+    sweepstakeId?:string|null;
+    scrollToEntry?:boolean;
     openInNewTab: boolean;
     active: boolean;
     isPrimary?: boolean;
@@ -378,6 +390,7 @@ export async function createInstitutionalBanner(
   adminUserId: string,
 ) {
   const action = institutionalBannerActionStateSchema.parse(input);
+  await validateSweepstakeBanner(action);
   validatePrimaryChoice(input.isPrimary, input.active, input.placementKey);
 
   return db.transaction(async (tx) => {
@@ -402,6 +415,8 @@ export async function createInstitutionalBanner(
       ...input,
       isPrimary: input.isPrimary ?? false,
       actionType: action.actionType,
+      sweepstakeId:action.actionType==='sweepstake_page'?action.sweepstakeId:null,
+      scrollToEntry:action.actionType==='sweepstake_page'?action.scrollToEntry:false,
       destinationUrl: action.destinationUrl,
       openInNewTab: action.openInNewTab,
       displayOrder: (last?.displayOrder ?? 0) + 1,
@@ -430,6 +445,8 @@ export async function updateInstitutionalBanner(
     mediaAssetId: string;
     actionType: InstitutionalBannerActionType;
     destinationUrl: string | null;
+    sweepstakeId?:string|null;
+    scrollToEntry?:boolean;
     openInNewTab: boolean;
     active: boolean;
     isPrimary: boolean;
@@ -452,6 +469,8 @@ export async function updateInstitutionalBanner(
 
     const action = institutionalBannerActionStateSchema.parse({
       actionType: input.actionType ?? existing.actionType,
+      sweepstakeId:input.sweepstakeId!==undefined?input.sweepstakeId:existing.sweepstakeId,
+      scrollToEntry:input.scrollToEntry??existing.scrollToEntry,
       destinationUrl:
         input.destinationUrl !== undefined
           ? input.destinationUrl
@@ -462,6 +481,7 @@ export async function updateInstitutionalBanner(
           : existing.openInNewTab,
     });
 
+    if(nextActive||input.sweepstakeId||input.actionType==='sweepstake_page')await validateSweepstakeBanner(action);
     if (input.mediaAssetId || nextPrimary) {
       const [asset] = await tx.select({ status: mediaAssets.status }).from(mediaAssets)
         .where(eq(mediaAssets.id, input.mediaAssetId ?? existing.mediaAssetId)).limit(1);
@@ -479,6 +499,8 @@ export async function updateInstitutionalBanner(
         ...input,
         isPrimary: nextPrimary,
         actionType: action.actionType,
+        sweepstakeId:action.actionType==='sweepstake_page'?action.sweepstakeId:null,
+        scrollToEntry:action.actionType==='sweepstake_page'?action.scrollToEntry:false,
         destinationUrl: action.destinationUrl,
         openInNewTab: action.openInNewTab,
         updatedByAdminUserId: adminUserId,

@@ -1,5 +1,10 @@
 import { z } from 'zod';
 export const pollState=z.enum(['draft','scheduled','published','closed','archived','canceled']);
+export const pollListFilters=z.object({
+ programId:z.uuid().optional(),state:pollState.optional(),after:z.uuid().optional(),
+ q:z.string().max(200).trim().optional(),edition:z.iso.date().optional(),
+}).strict();
+export type PollListFilters=z.infer<typeof pollListFilters>;
 const shape=z.object({
  slug:z.string().max(120).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
  question:z.string().trim().min(3).max(500),context:z.string().max(2000),

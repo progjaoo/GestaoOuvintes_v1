@@ -1,16 +1,29 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppNavigation } from "./AppNavigation";
 import { Sidebar, SidebarProvider, SidebarTrigger } from "@/components/ui/shadcn/sidebar";
 
 const auth = vi.hoisted(() => ({ user: { permissions: [] as string[] } }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => auth }));
+beforeEach(() => vi.stubEnv("VITE_LISTENER_ACCOUNTS_ENABLED", "true"));
+afterEach(() => vi.unstubAllEnvs());
 function navigation(permissions: string[]) {
   auth.user.permissions = permissions;
   return render(<MemoryRouter initialEntries={["/programas"]}><SidebarProvider><SidebarTrigger /><AppNavigation /><input aria-label="Editor" /></SidebarProvider></MemoryRouter>);
 }
 describe("AppNavigation", () => {
+  it.each([undefined, "false", "TRUE", "1"])("uses the unified Cadastros route when the listener rollout flag is %s", (value) => {
+    vi.stubEnv("VITE_LISTENER_ACCOUNTS_ENABLED", value);
+    navigation(["listener.read"]);
+    expect(screen.queryByRole("link", { name: "Ouvintes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cadastros" })).toHaveAttribute("href", "/ouvintes/cadastros");
+  });
+  it("keeps profiles and legacy registrations under the unified Cadastros route", () => {
+    navigation(["listener.read"]);
+    expect(screen.getByRole("link", { name: "Cadastros" })).toHaveAttribute("href", "/ouvintes/cadastros");
+    expect(screen.queryByRole("link", { name: "Ouvintes" })).not.toBeInTheDocument();
+  });
   it("groups only permitted modules and preserves destinations", () => {
     navigation(["program.read", "feed.read", "user.read"]);
     expect(screen.getByText("Operação")).toBeVisible();
@@ -18,6 +31,7 @@ describe("AppNavigation", () => {
     expect(screen.getByText("Administração")).toBeVisible();
     expect(screen.getByRole("link", { name: "Programas e grade" })).toHaveAttribute("href", "/programas");
     expect(screen.getByRole("link", { name: "Programas e grade" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "Ouvintes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Cadastros" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Banners institucionais" })).not.toBeInTheDocument();
   });
@@ -54,4 +68,22 @@ it("integra mensagens no menu Enquetes sem menu Participações",()=>{
 
 it("oferece Enquetes a quem pode consultar a agenda, sem conceder a Gestão",()=>{
  navigation(["calendar_integration.read"]);expect(screen.getByRole("link",{name:"Enquetes"})).toHaveAttribute("href","/enquetes");expect(screen.queryByRole("link",{name:"Participações"})).not.toBeInTheDocument();
+});
+
+it("keeps announcers in Enquetes without CRM or campaign access", () => {
+  navigation(["participation.read"]);
+  expect(screen.getByRole("link", { name: "Enquetes" })).toHaveAttribute("href", "/enquetes");
+  for (const name of ["Cadastros", "Campanhas"]) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+});
+
+it("keeps Recepção as a role workspace instead of a main navigation module", () => {
+  const operational = navigation(["promotion.operations.read"]);
+  expect(screen.queryByRole("link", { name: "Recepção" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Campanhas" })).not.toBeInTheDocument();
+  operational.unmount();
+  const pollOnly = navigation(["poll.handoff.read"]);
+  expect(screen.queryByRole("link", { name: "Recepção" })).not.toBeInTheDocument();
+  pollOnly.unmount();
+  navigation(["poll.read"]);
+  expect(screen.queryByRole("link", { name: "Recepção" })).not.toBeInTheDocument();
 });

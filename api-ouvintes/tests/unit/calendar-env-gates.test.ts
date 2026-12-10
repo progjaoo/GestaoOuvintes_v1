@@ -75,6 +75,29 @@ describe('Google Calendar environment gates', () => {
     expect((await loadEnv()).GOOGLE_CALENDAR_ENABLED).toBe(true);
   });
 
+  it('allows Google Calendar to stay disabled with inherited partial credentials on the exact Plan 025 Preview branch', async () => {
+    configure({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_REF: 'codex/plan025-vercel-preview-20261210',
+      PLAN025_PREVIEW_DATABASE_URL: 'postgresql://preview.invalid/radio88_preview',
+      GOOGLE_CALENDAR_ENABLED: 'false',
+      GOOGLE_CALENDAR_CLIENT_ID: 'inherited-preview-client-id',
+    });
+    expect((await loadEnv()).GOOGLE_CALENDAR_ENABLED).toBe(false);
+  });
+
+  it('continues rejecting partial Calendar credentials on other Preview branches', async () => {
+    configure({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_REF: 'another-preview-branch',
+      GOOGLE_CALENDAR_ENABLED: 'false',
+      GOOGLE_CALENDAR_CLIENT_ID: 'inherited-preview-client-id',
+    });
+    await expect(loadEnv()).rejects.toThrow('Credenciais Calendar presentes');
+  });
+
   it('allows only the exact HTTPS callback for the stable Preview alias', async () => {
     configure({
       ...localCalendar,
@@ -163,5 +186,31 @@ describe('Google Calendar environment gates', () => {
       GOOGLE_CALENDAR_AUTO_SYNC_INTERVAL_SECONDS: '300',
     });
     await expect(loadEnv()).rejects.toThrow('runtime Docker nao-producao');
+  });
+});
+
+describe('Plan 025 Preview email environment gate', () => {
+  it('allows partial inherited Resend configuration on the exact isolated Preview branch', async () => {
+    configure({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_REF: 'codex/plan025-vercel-preview-20261210',
+      PLAN025_PREVIEW_DATABASE_URL: 'postgresql://preview.invalid/radio88_preview',
+      RESEND_API_KEY: 'inherited-preview-key',
+    });
+    const env = await loadEnv();
+    expect(env.VERCEL_GIT_COMMIT_REF).toBe('codex/plan025-vercel-preview-20261210');
+    expect(env.resendConfigured).toBe(false);
+    expect(env.RESEND_API_KEY).toBeUndefined();
+  });
+
+  it('continues rejecting partial Resend configuration on other Preview branches', async () => {
+    configure({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_REF: 'another-preview-branch',
+      RESEND_API_KEY: 'inherited-preview-key',
+    });
+    await expect(loadEnv()).rejects.toThrow('Resend exige RESEND_API_KEY');
   });
 });

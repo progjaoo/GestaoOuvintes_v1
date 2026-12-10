@@ -52,6 +52,8 @@ export const institutionalBanners = pgTable(
       .references(() => mediaAssets.id, { onDelete: "restrict" }),
     actionType: varchar("action_type", { length: 40 }).notNull().default("none"),
     destinationUrl: varchar("destination_url", { length: 2048 }),
+    sweepstakeId: uuid('sweepstake_id'),
+    scrollToEntry: boolean('scroll_to_entry').notNull().default(false),
     openInNewTab: boolean("open_in_new_tab").notNull().default(false),
     displayOrder: integer("display_order").notNull(),
     active: boolean("active").notNull().default(false),

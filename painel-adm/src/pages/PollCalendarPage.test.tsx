@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PollCalendarPage } from "./PollCalendarPage";
 
@@ -25,11 +25,15 @@ const response = {
   readOnly: true as const, configured: true, connected: true, lastSyncedAt: "2026-11-17T12:00:00.000Z",
 };
 
+function LocationProbe() {
+  return <output data-testid="location-search">{useLocation().search}</output>;
+}
+
 function renderCalendar(path = "/enquetes/calendario?date=2026-11-17") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}><PollCalendarPage /></MemoryRouter>
+      <MemoryRouter initialEntries={[path]}><PollCalendarPage /><LocationProbe /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -46,13 +50,17 @@ describe("PollCalendarPage", () => {
     renderCalendar();
     expect(await screen.findByText("Pergunta real da agenda?")).toBeVisible();
     expect(screen.getByText(/Agenda Google · 88 - ENQUETE · somente leitura/)).toBeVisible();
+    const connection = screen.getByRole("region", { name: "Conexão Google Calendar" });
+    expect(within(connection).getByText("Conectada · somente leitura")).toBeVisible();
+    expect(within(connection).getByRole("link", { name: "Gerenciar conexão" })).toHaveAttribute("href", "/enquetes/integracao");
     expect(screen.queryByText("Qual tema merece um espaço no programa?")).not.toBeInTheDocument();
     expect(calendarApi.listPollCalendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-11-01", to: "2026-12-06" }), expect.any(AbortSignal));
   });
 
   it("opens event details with only safe projection fields", async () => {
     renderCalendar();
-    fireEvent.click(await screen.findByRole("button", { name: /Abrir pauta da agenda: Pergunta real da agenda/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /1 pauta:.*Pergunta real da agenda/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Abrir pauta do Google Calendar: Pergunta real da agenda/ }));
     expect(within(await screen.findByRole("dialog")).getAllByText("Google Agenda · 88 - ENQUETE")).toHaveLength(2);
     expect(screen.getByText("A configuração editorial precisa ser revisada.")).toBeVisible();
     expect(screen.queryByText("Private context from Google")).not.toBeInTheDocument();
@@ -73,6 +81,65 @@ describe("PollCalendarPage", () => {
     renderCalendar();
     expect(screen.getByLabelText("Visualização em lista")).toHaveAttribute("data-state", "on");
     expect(await screen.findByText("Pergunta real da agenda?")).toBeVisible();
+  });
+
+  it("uses the official day buttons for a 42-day range and keeps all-day dates civil across year boundaries", async () => {
+    calendarApi.listPollCalendar.mockResolvedValue({
+      ...response,
+      from: "2026-12-27",
+      to: "2027-02-07",
+      items: [{
+        ...response.items[0],
+        id: "year-end",
+        title: "Pauta atravessa o ano",
+        startDate: "2026-12-31",
+        endDate: "2027-01-02",
+        startsAt: null,
+        endsAt: null,
+        allDay: true,
+      }],
+    });
+    renderCalendar("/enquetes/calendario?date=2027-01-13&view=month");
+
+    const janFirst = await screen.findByRole("button", {
+      name: /sexta-feira, 1 de janeiro de 2027\. 1 pauta:.*Pauta atravessa o ano/,
+    });
+    expect(calendarApi.listPollCalendar).toHaveBeenCalledWith(
+      expect.objectContaining({ from: "2026-12-27", to: "2027-02-07" }),
+      expect.any(AbortSignal),
+    );
+    const month = screen.getByRole("region", { name: "Calendário mensal de enquetes" });
+    for (const button of month.querySelectorAll("button")) {
+      expect(button.querySelector("button")).toBeNull();
+    }
+
+    fireEvent.click(janFirst);
+    const dayDialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dayDialog).getByRole("button", { name: /Abrir pauta do Google Calendar: Pauta atravessa o ano/ }));
+    expect(screen.getByText("Dia inteiro")).toBeVisible();
+    expect(screen.getByText(/quinta-feira, 31 de dezembro de 2026/)).toBeVisible();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", {
+      name: /sábado, 2 de janeiro de 2027\. Sem pautas/,
+    }));
+    expect(await screen.findByText("Nenhum evento da agenda nesta data.")).toBeVisible();
+  });
+
+  it("keeps calendar filters in the URL while the month and view change", async () => {
+    renderCalendar("/enquetes/calendario?date=2026-11-17&view=month&program=program-1&state=review&q=manhã");
+    await screen.findByText("Pergunta real da agenda?");
+
+    fireEvent.click(screen.getByRole("button", { name: "Próximo mês" }));
+    await waitFor(() => expect(screen.getByTestId("location-search")).toHaveTextContent("date=2026-12-17"));
+    const searchAfterMonth = new URLSearchParams(screen.getByTestId("location-search").textContent ?? "");
+    expect(searchAfterMonth.get("program")).toBe("program-1");
+    expect(searchAfterMonth.get("state")).toBe("review");
+    expect(searchAfterMonth.get("q")).toBe("manhã");
+
+    fireEvent.click(screen.getByLabelText("Visualização em lista"));
+    await waitFor(() => expect(new URLSearchParams(screen.getByTestId("location-search").textContent ?? "").get("view")).toBe("list"));
+    expect(new URLSearchParams(screen.getByTestId("location-search").textContent ?? "").get("q")).toBe("manhã");
   });
 
   it("does not query events without the calendar-read permission", async () => {

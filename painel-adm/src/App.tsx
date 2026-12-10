@@ -1,6 +1,9 @@
+import { SweepstakesPage } from "@/pages/SweepstakesPage";
+import { SweepstakeCreatePage } from "@/pages/SweepstakeCreatePage";
+import { SweepstakeWorkspacePage } from "@/pages/SweepstakeWorkspacePage";
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useParams } from "react-router-dom";
-import { PermissionRoute, ProtectedRoute } from "@/components/auth/ProtectedRoute";
+import { PermissionGroupsRoute, PermissionRoute, ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { getDefaultAccessPath, getDefaultAdminPath } from "@/services/permissions";
 import { useAuth } from "@/contexts/AuthContext";
 import { CampaignsPage } from "@/pages/CampaignsPage";
@@ -15,7 +18,11 @@ import { AdminRolesPage } from "@/pages/AdminRolesPage";
 import { AdminAccessLayout } from "@/pages/AdminAccessLayout";
 import { AdminScreenAccessPage } from "@/pages/AdminScreenAccessPage";
 import { IdentityActionPage } from "@/pages/IdentityActionPage";
+import { isDesignSystemPreviewEnabled } from "@/lib/design-system-preview";
+const PromotionOperationsPage = lazy(() => import("@/pages/PromotionOperationsPage").then(module => ({ default: module.PromotionOperationsPage })));
+const ReceptionPage = lazy(() => import("@/pages/ReceptionPage").then(module => ({ default: module.ReceptionPage })));
 const ProgramsPage = lazy(() => import("@/pages/ProgramsPage").then(module => ({ default: module.ProgramsPage })));
+const ListenersPage = lazy(() => import("@/pages/ListenersPage").then(module => ({ default: module.ListenersPage })));
 const FeedEditorPage = lazy(() => import("@/pages/FeedEditorPage").then((module) => ({ default: module.FeedEditorPage })));
 const FeedMediaLibraryPage = lazy(() => import("@/pages/FeedMediaLibraryPage").then((module) => ({ default: module.FeedMediaLibraryPage })));
 const FeedCategoriesPage = lazy(() => import("@/pages/FeedCategoriesPage").then((module) => ({ default: module.FeedCategoriesPage })));
@@ -26,6 +33,10 @@ const PollsPage = lazy(() => import("@/pages/PollsPage").then(module => ({ defau
 const PollEditorPage = lazy(() => import("@/pages/PollEditorPage").then(module => ({ default: module.PollEditorPage })));
 const CalendarIntegrationPage = lazy(() => import("@/pages/CalendarIntegrationPage").then(module => ({ default: module.CalendarIntegrationPage })));
 const PollCalendarPage = lazy(() => import("@/pages/PollCalendarPage").then(module => ({ default: module.PollCalendarPage })));
+const designSystemPreviewEnabled = isDesignSystemPreviewEnabled(import.meta.env.DEV, import.meta.env.VITE_ADMIN_DS_PREVIEW);
+const DesignSystemPage = designSystemPreviewEnabled
+  ? lazy(() => import("@/pages/DesignSystemPage").then(module => ({ default: module.DesignSystemPage })))
+  : null;
 
 function HomeRedirect() {
   const { user } = useAuth();
@@ -61,11 +72,14 @@ function PollAreaRedirect() {
 export default function App() {
   return (
     <Routes>
+      {DesignSystemPage && <Route path="/design-system" element={<Suspense fallback={<div role="status">Abrindo prévia do Design System…</div>}><DesignSystemPage /></Suspense>} />}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/definir-senha" element={<IdentityActionPage action="password" />} />
       <Route path="/confirmar-email" element={<IdentityActionPage action="email" />} />
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<HomeRedirect />} />
+        <Route element={<PermissionRoute permission="sweepstake.page.read" />}><Route path="/sorteios" element={<SweepstakesPage />} /><Route path="/sorteios/:id" element={<SweepstakeWorkspacePage />} /></Route>
+        <Route element={<PermissionRoute permission="sweepstake.page.edit" />}><Route path="/sorteios/novo" element={<SweepstakeCreatePage />} /></Route>
         <Route path="/participacoes" element={<Navigate to="/enquetes" replace />} />
         <Route path="/enquetes/:id/resultados" element={<Suspense fallback={<div role="status">Abrindo resultados…</div>}><PollWorkspacePage /></Suspense>} />
         <Route path="/enquetes" element={<PollAreaRedirect />} />
@@ -82,8 +96,16 @@ export default function App() {
           <Route element={<PermissionRoute permission="poll.manage" />}><Route path="/enquetes/nova" element={<Suspense fallback={<div role="status">Abrindo editor…</div>}><PollEditorPage /></Suspense>} /></Route>
           <Route path="/enquetes/:id" element={<Suspense fallback={<div role="status">Abrindo enquete…</div>}><PollEditorPage /></Suspense>} />
         </Route>
+        <Route element={<PermissionRoute permission={["promotion.operations.read", "poll.handoff.read"]} />}>
+          <Route path="/recepcao" element={<Suspense fallback={<div role="status">Abrindo recepção…</div>}><ReceptionPage /></Suspense>} />
+        </Route>
+        <Route element={<PermissionGroupsRoute groups={[["promotion.operations.read"], ["campaign.read", "listener.read", "promotion.prize.read"]]} />}>
+          <Route path="/campanhas/operacao" element={<Suspense fallback={<div role="status">Abrindo fila operacional...</div>}><PromotionOperationsPage /></Suspense>} />
+          <Route path="/recepcao/operacoes" element={<Suspense fallback={<div role="status">Abrindo conferência e entregas…</div>}><PromotionOperationsPage receptionMode /></Suspense>} />
+        </Route>
         <Route element={<PermissionRoute permission="program.read" />}><Route path="/programas" element={<Suspense fallback={<div role="status">Abrindo programas…</div>}><ProgramsPage /></Suspense>} /></Route>
         <Route element={<PermissionRoute permission="listener.read" />}>
+          <Route path="/ouvintes/perfis" element={<Suspense fallback={<div role="status">Abrindo ouvintes...</div>}><ListenersPage /></Suspense>} />
           <Route path="/ouvintes/cadastros" element={<RegistrationsPage />} />
         </Route>
         <Route element={<PermissionRoute permission="campaign.read" />}>

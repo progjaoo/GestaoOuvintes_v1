@@ -44,6 +44,7 @@ export function SweepstakeDrawDialog({
   campaign,
   onOpenChange,
 }: SweepstakeDrawDialogProps) {
+  const [confirmRedraw, setConfirmRedraw] = useState(false);
   const [phase, setPhase] = useState<DrawPhase>("checking");
   const [draw, setDraw] = useState<SweepstakeDrawResponse | null>(null);
   const [displayedName, setDisplayedName] = useState("");
@@ -155,10 +156,8 @@ export function SweepstakeDrawDialog({
 
   const handleRedraw = async () => {
     if (!draw || isBusy) return;
-    const confirmed = window.confirm(
-      "O resultado atual será preservado na auditoria e o vencedor não participará novamente. Deseja continuar?",
-    );
-    if (!confirmed) return;
+    if (!confirmRedraw) return;
+    setConfirmRedraw(false);
 
     setPhase("redrawing");
     setErrorMessage("");
@@ -177,10 +176,10 @@ export function SweepstakeDrawDialog({
 
   const footer = phase === "winner" && draw ? (
     <>
-      <Button variant="outline" onClick={handleRedraw}>
+      {confirmRedraw ? <><p className="text-sm text-genesis-muted">O resultado anterior será preservado na auditoria e o vencedor não participará novamente. Confirmar ressorteio legado?</p><Button variant="outline" onClick={() => setConfirmRedraw(false)}>Cancelar ressorteio</Button><Button onClick={handleRedraw}>Confirmar ressorteio legado</Button></> : <Button variant="outline" onClick={() => setConfirmRedraw(true)}>
         <RotateCw className="h-4 w-4" />
         Sortear novamente
-      </Button>
+      </Button>}
       <Button onClick={() => handleOpenChange(false)}>Fechar</Button>
     </>
   ) : phase === "error" ? (

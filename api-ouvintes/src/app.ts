@@ -1,3 +1,16 @@
+import {commercialRoutes} from './modules/commercial/routes.js';
+import { listenerEmailCronRoutes } from './routes/cron-listener-email.js';
+import {registerSweepstakeEditorial} from './routes/admin-sweepstake-editorial.js';
+import {publicSweepstakeEditorialRoutes} from './routes/public-sweepstake-editorial.js';
+import type {MediaStorage} from './services/media-storage/media-storage.js';
+import { LocalDemoMediaStorage } from './services/media-storage/local-demo-media-storage.js';
+import { publicDemoMediaRoutes } from './routes/public-demo-media.js';
+import { listenerAccountRoutes } from './routes/listener-accounts.js';
+import { adminListenerRoutes } from './routes/admin-listeners.js';
+import { adminPromotionOperationsRoutes } from './routes/admin-promotion-operations.js';
+import { adminReceptionRoutes } from './routes/admin-reception.js';
+import { adminReceptionPollRoutes } from './routes/admin-reception-polls.js';
+import { publicPromotionCatalogRoutes } from './routes/public-promotion-catalog.js';
 import {publicPollRoutes} from './routes/public-polls.js';
 import { publicProgrammingRoutes } from "./routes/public-programming.js";
 import cors from "@fastify/cors";
@@ -64,7 +77,11 @@ function getPostgresErrorCode(error: unknown): string | undefined {
   return getPostgresErrorCode(error.cause);
 }
 
-export async function buildApp(): Promise<FastifyInstance> {
+export async function buildApp(options: {sweepstakeStorage?:MediaStorage} = {}): Promise<FastifyInstance> {
+  if(options.sweepstakeStorage){const dbUrl=new URL(env.DATABASE_URL);if(env.NODE_ENV!=='test'||!dbUrl.pathname.endsWith('_test')||!['127.0.0.1','localhost','[::1]','host.docker.internal','db','postgres'].includes(dbUrl.hostname))throw new Error('Storage injection requires isolated test runtime.');}
+  const localDemoStorage = env.SWEEPSTAKE_LOCAL_MEDIA_ENABLED
+    ? new LocalDemoMediaStorage(env.SWEEPSTAKE_LOCAL_MEDIA_ROOT!, env.SWEEPSTAKE_LOCAL_MEDIA_PUBLIC_BASE_URL!)
+    : undefined;
   const app = Fastify({
     logger:
       env.NODE_ENV === "test"
@@ -74,13 +91,17 @@ export async function buildApp(): Promise<FastifyInstance> {
             redact: {
               paths: [
                 "req.headers.authorization",
-                "req.body.name",
+                "req.body.name", "req.body.contact", "req.body.campaign",
+                "req.body.winnerName", "req.body.winnerCpf",
+                "req.body.email", "req.body.cpf", "req.body.token", "req.headers.cookie", 'req.headers["x-csrf-token"]', 'req.headers["x-listener-proxy-authorization"]', 'req.headers["x-listener-client-ip"]', 'res.headers["set-cookie"]',
                 "req.headers[\"x-device-token\"]",
                 "req.body.message",
                 "req.body.neighborhood",
                 "req.body.city",
                 "res.body.displayName",
                 "res.body.neighborhood",
+                "res.body.optionText",
+                "res.body.message",
                 "req.body.phone",
                 "req.body.password",
                 "res.body.accessToken",
@@ -106,7 +127,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (request.url.startsWith('/api/public/polls') && isErrorRecord(error) && [400,413,415].includes(Number(error.statusCode))) {
       return reply.code(Number(error.statusCode)).send({statusCode:Number(error.statusCode),code:'INVALID_REQUEST',message:'Requisicao invalida.'});
     }
-    if (request.url.startsWith('/api/public/polls') && isErrorRecord(error) && error.statusCode === 429) {
+    if (isErrorRecord(error) && error.statusCode === 429) {
       return reply.code(429).send({statusCode:429,code:'RATE_LIMIT_EXCEEDED',message:'Muitas tentativas. Aguarde antes de tentar novamente.'});
     }
 
@@ -144,6 +165,11 @@ export async function buildApp(): Promise<FastifyInstance> {
       });
     }
 
+    if (request.url.startsWith('/api/public/listener-account')) {
+      const status = isErrorRecord(error) && [400,413,415,429].includes(Number(error.statusCode)) ? Number(error.statusCode) : 500;
+      request.log.warn({requestId:request.id,statusCode:status},'Listener account request failed.');
+      return reply.code(status).send({statusCode:status,code:'LISTENER_REQUEST_FAILED',message:'Nao foi possivel concluir a solicitacao.'});
+    }
     if (getPostgresErrorCode(error) === "23505") {
       return reply.code(409).send({
         statusCode: 409,
@@ -193,6 +219,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       if (
         !origin ||
         env.corsAllowedOrigins.includes(origin) ||
+        (env.LISTENER_ACCOUNTS_ENABLED && origin === new URL(env.LISTENER_APP_BASE_URL!).origin) ||
         isDevelopmentLocalOrigin(origin)
       ) {
         callback(null, true);
@@ -208,6 +235,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       "X-Device-Token",
       "X-Platform",
       "Idempotency-Key",
+      "X-Listener-Client", "X-CSRF-Token",
     ],
     exposedHeaders: ["X-Public-Config-Sync", "X-Public-Config-Revision"],
   });
@@ -230,8 +258,17 @@ export async function buildApp(): Promise<FastifyInstance> {
     secret: env.JWT_SECRET,
   });
 
+  if (env.LISTENER_ACCOUNTS_ENABLED) {
+    await app.register(listenerAccountRoutes,{prefix:'/api/public/listener-account'});
+    await app.register(listenerEmailCronRoutes,{prefix:'/api/cron'});
+  }
+  if (env.LISTENER_ACCOUNTS_ENABLED || env.LISTENER_DIRECTORY_ENABLED) await app.register(adminListenerRoutes,{prefix:'/api/admin/listeners'});
   await app.register(healthRoutes);
   await app.register(publicRoutes, { prefix: "/api/public" });
+  await app.register(publicPromotionCatalogRoutes, { prefix: '/api/public/promotions' });
+  await app.register(adminPromotionOperationsRoutes, { prefix: '/api/admin/promotion-operations' });
+  await app.register(adminReceptionRoutes, { prefix: '/api/admin/reception' });
+  if (env.POLLS_ENABLED) await app.register(adminReceptionPollRoutes, { prefix: '/api/admin/reception' });
   await app.register(publicInstitutionalBannerRoutes, {
     prefix: "/api/public/institutional-banners",
   });
@@ -243,6 +280,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(adminSweepstakeRoutes, {
     prefix: "/api/admin/sweepstakes",
   });
+  await registerSweepstakeEditorial(app,options.sweepstakeStorage ?? localDemoStorage);
+  if (localDemoStorage) await publicDemoMediaRoutes(app, localDemoStorage);
+  await app.register(publicSweepstakeEditorialRoutes,{prefix:'/api/public/sweepstakes'});
   await app.register(adminInstitutionalBannerRoutes, {
     prefix: "/api/admin/institutional-banners",
   });
@@ -261,5 +301,6 @@ export async function buildApp(): Promise<FastifyInstance> {
  await app.register(adminProgramRoutes, { prefix: "/api/admin" });
  await app.register(publicProgrammingRoutes, { prefix: "/api/public/programming" });
  }
+  if (process.env.COMMERCIAL_ENABLED === 'true') await app.register(commercialRoutes, {prefix: '/api'});
   return app;
 }
