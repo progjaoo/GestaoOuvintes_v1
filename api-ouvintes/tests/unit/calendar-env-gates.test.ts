@@ -75,6 +75,29 @@ describe('Google Calendar environment gates', () => {
     expect((await loadEnv()).GOOGLE_CALENDAR_ENABLED).toBe(true);
   });
 
+  it('allows Google Calendar to stay disabled with inherited partial credentials on the exact Plan 025 Preview branch', async () => {
+    configure({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_REF: 'codex/plan025-vercel-preview-20261210',
+      PLAN025_PREVIEW_DATABASE_URL: 'postgresql://preview.invalid/radio88_preview',
+      GOOGLE_CALENDAR_ENABLED: 'false',
+      GOOGLE_CALENDAR_CLIENT_ID: 'inherited-preview-client-id',
+    });
+    expect((await loadEnv()).GOOGLE_CALENDAR_ENABLED).toBe(false);
+  });
+
+  it('continues rejecting partial Calendar credentials on other Preview branches', async () => {
+    configure({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_REF: 'another-preview-branch',
+      GOOGLE_CALENDAR_ENABLED: 'false',
+      GOOGLE_CALENDAR_CLIENT_ID: 'inherited-preview-client-id',
+    });
+    await expect(loadEnv()).rejects.toThrow('Credenciais Calendar presentes');
+  });
+
   it('allows only the exact HTTPS callback for the stable Preview alias', async () => {
     configure({
       ...localCalendar,

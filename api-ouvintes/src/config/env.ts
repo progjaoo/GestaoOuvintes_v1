@@ -239,7 +239,7 @@ if (result.data.GOOGLE_CALENDAR_ENABLED) {
       callback.search || callback.hash || callback.username || callback.password) {
     throw new Error("OAuth do Google exige callback local permitido ou callback HTTPS exato do ambiente Vercel.");
   }
-} else if (calendarCredentials.some(Boolean)) {
+} else if (calendarCredentials.some(Boolean) && !isPlan025PreviewBranch) {
   throw new Error("Credenciais Calendar presentes com GOOGLE_CALENDAR_ENABLED=false; mantenha o recurso desabilitado ate aprovacao.");
 }
 if (result.data.GOOGLE_CALENDAR_CRON_ENABLED &&
