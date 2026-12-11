@@ -49,7 +49,8 @@ beforeEach(() => {
 describe("Phase5 prêmios e entregas", () => {
   it("opens campaign context for read permissions only without mutations", async () => {
     open(true);
-    fireEvent.click(await screen.findByRole("button", { name: "Prêmios e entregas" }));
+    fireEvent.keyDown((await screen.findAllByRole("button", { name: /Ações da campanha/ }))[0], { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Prêmios e entregas" }));
     expect(await screen.findByRole("table", { name: "Prêmios" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Configurar prêmio" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirmar alocação" })).not.toBeInTheDocument();

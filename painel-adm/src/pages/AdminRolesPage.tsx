@@ -3,9 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, LoaderCircle, Pencil, Plus, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell, PageHeader } from "@/components/layout/AppShell";
-import { Button } from "@/components/ui/Button";
-import { Field } from "@/components/ui/Field";
-import { Input } from "@/components/ui/Input";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/shadcn/alert";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/shadcn/alert-dialog";
+import { Badge } from "@/components/ui/shadcn/badge";
+import { Button } from "@/components/ui/shadcn/button";
+import { Checkbox } from "@/components/ui/shadcn/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/shadcn/select";
+import { AdminField as Field } from "@/components/admin/AdminField";
+import { Input } from "@/components/ui/shadcn/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { api, ApiError } from "@/services/api";
@@ -23,6 +28,9 @@ const protectedPermissionKeys = new Set([
 const groupLabels: Record<string, string> = {
   admin: "Administração",
   listener: "Ouvintes",
+  poll: "Enquetes",
+  participation: "Participações de Enquetes",
+  calendar_integration: "Integração com Google Calendar",
   registration: "Cadastros",
   campaign: "Campanhas",
   sweepstake: "Sorteios",
@@ -59,6 +67,7 @@ export function AdminRolesPage({ embedded = false }: { embedded?: boolean }) {
   const [permissionQuery, setPermissionQuery] = useState("");
   const [reauthPassword, setReauthPassword] = useState("");
   const [error, setError] = useState("");
+  const [confirmSave, setConfirmSave] = useState(false);
   const canCreate = hasPermission(user, "role.create");
   const canUpdate = hasPermission(user, "role.update");
   const isSuperAdmin = Boolean(user?.isSuperAdmin);
@@ -70,6 +79,14 @@ export function AdminRolesPage({ embedded = false }: { embedded?: boolean }) {
     : (selectedRole?.grants ?? []).map(({ permissionKey, scopeType }) => ({ permissionKey, scopeType }));
   const editableRole = Boolean(editing && canUpdate && !protectedRoleKeys.has(editing.key));
   const canEditForm = creating ? canCreate : editableRole;
+  const grantChanges = useMemo(() => {
+    const before = new Map((editing?.grants ?? []).map((grant) => [grant.permissionKey, grant.scopeType]));
+    const after = new Map(grants.map((grant) => [grant.permissionKey, grant.scopeType]));
+    const added = [...after.keys()].filter((permissionKey) => !before.has(permissionKey));
+    const removed = [...before.keys()].filter((permissionKey) => !after.has(permissionKey));
+    const scopeChanged = [...after.keys()].filter((permissionKey) => before.has(permissionKey) && before.get(permissionKey) !== after.get(permissionKey));
+    return { added, removed, scopeChanged };
+  }, [editing, grants]);
   const visibleCatalog = useMemo(
     () => catalog.filter((permission) => `${permission.key} ${permission.description}`.toLowerCase().includes(permissionQuery.toLowerCase())),
     [catalog, permissionQuery],
@@ -131,14 +148,14 @@ export function AdminRolesPage({ embedded = false }: { embedded?: boolean }) {
           {canCreate && <Button size="icon" aria-label="Criar papel" title="Criar papel" onClick={beginCreate}><Plus size={18} /></Button>}
         </div>
         {rolesQuery.isLoading ? <p role="status" className="py-8 text-center text-sm text-genesis-muted">Carregando papéis…</p>
-          : rolesQuery.isError ? <p role="alert" className="py-5 text-sm text-genesis-error">Não foi possível carregar papéis.</p>
+          : rolesQuery.isError ? <Alert variant="destructive"><AlertTitle>Falha ao carregar papéis</AlertTitle><AlertDescription>Tente novamente.</AlertDescription></Alert>
             : <div className="mt-4 space-y-2">{roles.map((role) => {
               const active = selectedRole?.id === role.id && !creating;
-              return <button key={role.id} type="button" aria-pressed={active} onClick={() => selectRole(role)} className={`w-full rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genesis-primary ${active ? "border-genesis-primary bg-accent/70" : "border-genesis-border hover:bg-genesis-bg"}`}>
-                <span className="flex items-center justify-between gap-2"><span className="font-semibold text-genesis-text">{role.name}</span><span className="rounded-full border border-genesis-border bg-genesis-surface px-2 py-0.5 text-xs text-genesis-muted">{role.grants.length}</span></span>
-                <code className="mt-1 block text-[11px] text-genesis-muted">{role.key}</code>
-                <span className="mt-1 block text-xs leading-5 text-genesis-muted">{role.description || `${role.user_count} usuário(s) · ${role.grants.length} permissão(ões)`}</span>
-              </button>;
+              return <Button key={role.id} type="button" variant={active ? "secondary" : "outline"} aria-pressed={active} onClick={() => selectRole(role)} className="h-auto w-full justify-start whitespace-normal p-3 text-left">
+                <span className="block min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><span className="font-semibold">{role.name}</span><Badge variant="outline">{role.grants.length}</Badge></span>
+                <code className="mt-1 block text-[11px] text-muted-foreground">{role.key}</code>
+                <span className="mt-1 block text-xs leading-5 text-muted-foreground">{role.description || `${role.user_count} usuário(s) · ${role.grants.length} permissão(ões)`}</span></span>
+              </Button>;
             })}</div>}
       </section>
 
@@ -150,7 +167,7 @@ export function AdminRolesPage({ embedded = false }: { embedded?: boolean }) {
               {canEditForm && <div className="flex gap-2"><Button variant="outline" size="sm" onClick={resetForm}>Cancelar</Button><Button size="sm" form="role-form" type="submit" disabled={save.isPending || !reauthPassword}>{save.isPending ? <LoaderCircle size={16} className="animate-spin" /> : <Check size={16} />} Salvar</Button></div>}
               {!canEditForm && selectedRole && canUpdate && !protectedRoleKeys.has(selectedRole.key) && <Button size="sm" variant="outline" onClick={() => selectRole(selectedRole)}><Pencil size={14} /> Editar</Button>}
             </div>
-            {(creating || editableRole) && <form id="role-form" onSubmit={(event: FormEvent) => { event.preventDefault(); setError(""); save.mutate(); }} className="grid gap-3 border-b border-genesis-border py-4 md:grid-cols-2">
+            {(creating || editableRole) && <form id="role-form" onSubmit={(event: FormEvent) => { event.preventDefault(); setError(""); setConfirmSave(true); }} className="grid gap-3 border-b border-genesis-border py-4 md:grid-cols-2">
               <Field label="Chave" htmlFor="roleKey" hint="Identificador estável; não pode ser alterado depois de criado."><Input id="roleKey" value={key} onChange={(event) => setKey(event.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "-"))} pattern="[a-z][a-z0-9_-]{2,79}" required disabled={!creating} /></Field>
               <Field label="Nome" htmlFor="roleName"><Input id="roleName" value={name} onChange={(event) => setName(event.target.value)} minLength={2} required disabled={!canEditForm} /></Field>
               <Field className="md:col-span-2" label="Descrição" htmlFor="roleDescription"><Input id="roleDescription" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={1000} disabled={!canEditForm} /></Field>
@@ -159,7 +176,7 @@ export function AdminRolesPage({ embedded = false }: { embedded?: boolean }) {
             <div className="mt-4">
               <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h3 className="text-sm font-bold text-genesis-text">Permissões por módulo</h3><p className="text-xs text-genesis-muted">Acesso à tela não concede automaticamente ações como editar, exportar ou publicar.</p></div><Input aria-label="Filtrar permissões" className="sm:max-w-xs" placeholder="Buscar permissão" value={permissionQuery} onChange={(event) => setPermissionQuery(event.target.value)} /></div>
               {permissionsQuery.isLoading ? <p role="status" className="py-8 text-center text-sm text-genesis-muted">Carregando catálogo…</p>
-                : permissionsQuery.isError ? <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-genesis-error">Não foi possível carregar o catálogo de permissões.</p>
+                : permissionsQuery.isError ? <Alert variant="destructive"><AlertTitle>Falha ao carregar permissões</AlertTitle><AlertDescription>Não foi possível consultar o catálogo.</AlertDescription></Alert>
                   : <div className="max-h-[62vh] space-y-5 overflow-auto pr-1">{Object.entries(groupedCatalog).map(([group, permissions]) => <section key={group} aria-labelledby={`role-group-${group}`}>
                     <h4 id={`role-group-${group}`} className="mb-2 text-sm font-semibold text-genesis-text">{groupLabels[group] ?? group.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</h4>
                     <div className="grid gap-2 xl:grid-cols-2">{permissions.map((permission) => {
@@ -167,21 +184,44 @@ export function AdminRolesPage({ embedded = false }: { embedded?: boolean }) {
                       const protectedGrant = protectedPermissionKeys.has(permission.key);
                       const selectable = canEditForm && (isSuperAdmin || !protectedGrant);
                       return <div key={permission.key} className="grid min-w-0 gap-2 rounded-md border border-genesis-border p-3 sm:grid-cols-[minmax(0,1fr)_170px] sm:items-center">
-                        <label className="flex min-w-0 items-start gap-3"><input type="checkbox" checked={Boolean(grant)} disabled={!selectable} onChange={() => toggleGrant(permission)} className="mt-1 accent-indigo-600 focus-visible:ring-2 focus-visible:ring-genesis-primary" /><span className="min-w-0"><span className="block text-sm font-medium text-genesis-text">{permission.description || permission.key}</span><code className="mt-0.5 block break-all text-[11px] text-genesis-muted">{permission.key}</code>{protectedGrant && <span className="mt-1 block text-[10px] font-semibold uppercase text-amber-800">Delegação reservada ao Super Admin</span>}</span></label>
-                        {grant && <select aria-label={`Escopo de ${permission.key}`} value={grant.scopeType} disabled={!selectable} onChange={(event) => setScope(permission.key, event.target.value as AdminAccessScope)} className="min-h-9 rounded-md border border-genesis-border bg-genesis-surface px-2 text-xs text-genesis-text focus:border-genesis-primary focus:outline-none focus:ring-2 focus:ring-genesis-primary/20"><option value="global">Global</option><option value="own">Próprio</option><option value="participation">Participação</option><option value="department">Departamento</option></select>}
+                        <label className="flex min-w-0 items-start gap-3"><Checkbox checked={Boolean(grant)} disabled={!selectable} onChange={() => toggleGrant(permission)} className="mt-1" /><span className="min-w-0"><span className="block text-sm font-medium text-genesis-text">{permission.description || permission.key}</span><code className="mt-0.5 block break-all text-[11px] text-genesis-muted">{permission.key}</code>{protectedGrant && <span className="mt-1 block text-[10px] font-semibold uppercase text-amber-800">Delegação reservada ao Super Admin</span>}</span></label>
+                        {grant && <Select value={grant.scopeType} disabled={!selectable} onValueChange={(value: AdminAccessScope) => setScope(permission.key, value)}><SelectTrigger aria-label={`Escopo de ${permission.key}`} className="min-h-9 text-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="global">Global</SelectItem><SelectItem value="own">Próprio</SelectItem><SelectItem value="participation">Participação</SelectItem><SelectItem value="department">Departamento</SelectItem></SelectContent></Select>}
                       </div>;
                     })}</div>
                   </section>)}{!visibleCatalog.length && <p className="py-8 text-center text-sm text-genesis-muted">Nenhuma permissão corresponde à busca.</p>}</div>}
             </div>
             {canEditForm && <div className="mt-4 border-t border-genesis-border pt-4">
               <div className="max-w-md"><Field label="Confirme sua senha" htmlFor="roleReauth" hint="Obrigatória para salvar alterações no papel."><Input id="roleReauth" type="password" autoComplete="current-password" required value={reauthPassword} onChange={(event) => setReauthPassword(event.target.value)} /></Field></div>
-              {error && <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-sm font-semibold text-genesis-error">{error}</p>}
+              {error && <Alert variant="destructive" className="mt-3"><AlertTitle>Alteração não concluída</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
               <div className="mt-3 flex gap-2"><Button form="role-form" type="submit" disabled={save.isPending || !reauthPassword}>{save.isPending ? <LoaderCircle size={16} className="animate-spin" /> : <Check size={16} />}{creating ? "Criar papel" : "Salvar permissões"}</Button>{creating && <Button variant="outline" onClick={resetForm}>Cancelar</Button>}</div>
             </div>}
-            {!canEditForm && error && <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-sm text-genesis-error">{error}</p>}
+            {!canEditForm && error && <Alert variant="destructive" className="mt-3"><AlertTitle>Alteração não concluída</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
           </>}
       </section>
     </div>
+    <AlertDialog open={confirmSave} onOpenChange={setConfirmSave}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{creating ? "Confirmar criação do papel" : "Confirmar alterações no papel"}</AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div className="space-y-2">
+              <p>{creating ? "Será criado o papel “" + (name || key) + "”." : "O papel “" + (editing?.name ?? selectedRole?.name ?? name) + "” será atualizado."}</p>
+              {creating ? <p>{grants.length} permissão(ões) serão concedidas. Revise os escopos globais antes de confirmar.</p> : <ul className="list-disc space-y-1 pl-5">
+                <li>{grantChanges.added.length} permissão(ões) adicionadas.</li>
+                <li>{grantChanges.removed.length} permissão(ões) removidas.</li>
+                <li>{grantChanges.scopeChanged.length} escopo(s) alterado(s).</li>
+              </ul>}
+              {!creating && <p>As sessões das pessoas vinculadas ao papel serão revogadas após a atualização.</p>}
+              <p>O backend continuará validando a reautenticação, o escopo e as permissões protegidas.</p>
+            </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Revisar permissões</AlertDialogCancel>
+          <AlertDialogAction disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Salvando…" : creating ? "Criar papel" : "Confirmar alterações"}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </div>;
   return embedded ? content : <AppShell>{content}</AppShell>;
 }

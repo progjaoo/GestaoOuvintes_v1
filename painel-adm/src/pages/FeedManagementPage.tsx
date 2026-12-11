@@ -4,18 +4,38 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, BookOpen, CirclePlus, ExternalLink, Image, Pencil, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell, PageHeader } from "@/components/layout/AppShell";
-import { Button } from "@/components/ui/Button";
-import { api, ApiError } from "@/services/api";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/shadcn/alert";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/shadcn/alert-dialog";
+import { Badge } from "@/components/ui/shadcn/badge";
+import { Button } from "@/components/ui/shadcn/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/shadcn/card";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/shadcn/empty";
+import { Input } from "@/components/ui/shadcn/input";
+import { Label } from "@/components/ui/shadcn/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/shadcn/select";
+import { Skeleton } from "@/components/ui/shadcn/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/shadcn/table";
+import { useAuth } from "@/contexts/AuthContext";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import type { EditorialPost } from "@/types/feed";
+import { api, ApiError } from "@/services/api";
 import { feedPublicPostUrl } from "@/services/feed-public-url";
+import { hasPermission } from "@/services/permissions";
+import type { EditorialPost } from "@/types/feed";
+
+type FeedFilter = { q: string; status: "all" | "draft" | "published" | "archived"; categoryId: string };
+type PendingRelease = { kind: "publish" | "archive"; post: EditorialPost } | null;
+const emptyFilter: FeedFilter = { q: "", status: "all", categoryId: "" };
 
 export function FeedManagementPage() {
   usePageTitle("Conteúdo do Feed");
+  const { user } = useAuth();
+  const canEdit = hasPermission(user, "feed.edit");
+  const canPublish = hasPermission(user, "feed.publish");
   const queryClient = useQueryClient();
-  const [query, setQuery] = useState<{ q: string; status: "all" | "draft" | "published" | "archived"; categoryId: string }>({ q: "", status: "all", categoryId: "" });
-  const [applied, setApplied] = useState(query);
+  const [query, setQuery] = useState<FeedFilter>(emptyFilter);
+  const [applied, setApplied] = useState<FeedFilter>(emptyFilter);
   const [page, setPage] = useState(1);
+  const [pendingRelease, setPendingRelease] = useState<PendingRelease>(null);
   const categories = useQuery({ queryKey: ["feed-categories"], queryFn: api.listFeedCategories, refetchOnWindowFocus: false });
   const posts = useQuery({
     queryKey: ["feed-posts", applied, page],
@@ -41,50 +61,65 @@ export function FeedManagementPage() {
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Não foi possível retirar a publicação."),
   });
 
-  const pages = Math.max(1, Math.ceil((posts.data?.total ?? 0) / 20));
+  const pageCount = Math.max(1, Math.ceil((posts.data?.total ?? 0) / 20));
+  const applyFilters = () => { setApplied(query); setPage(1); };
+  const clearFilters = () => { setQuery(emptyFilter); setApplied(emptyFilter); setPage(1); };
+  const confirmRelease = () => {
+    if (!pendingRelease) return;
+    const { kind, post } = pendingRelease;
+    if (kind === "publish" && post.draftRevision?.id) publish.mutate({ postId: post.id, revisionId: post.draftRevision.id });
+    if (kind === "archive" && post.publishedRevision?.id) archive.mutate({ postId: post.id, revisionId: post.publishedRevision.id });
+    setPendingRelease(null);
+  };
 
   return <AppShell>
-    <div className="space-y-6">
-      <PageHeader eyebrow="Editorial · Rádio 88 FM" title="Feed" description="Crie matérias visuais com texto e mídia. Rascunhos ficam privados; a publicação só é concluída depois que o site confirma o deploy." actions={<div className="flex flex-wrap gap-2"><Link to="/conteudo/feed/midias"><Button variant="outline"><Image size={16} /> Biblioteca</Button></Link><Link to="/conteudo/feed/categorias"><Button variant="outline">Categorias</Button></Link><Link to="/conteudo/feed/novo"><Button><CirclePlus size={16} /> Nova matéria</Button></Link></div>} />
+    <div className="mx-auto w-full max-w-[1440px] space-y-6">
+      <PageHeader eyebrow="Editorial · Rádio 88 FM" title="Feed" description="Rascunhos ficam privados; a publicação só se conclui depois que o site confirma o deploy." actions={<div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link to="/conteudo/feed/midias"><Image />Biblioteca</Link></Button><Button asChild variant="outline"><Link to="/conteudo/feed/categorias">Categorias</Link></Button>{canEdit && <Button asChild><Link to="/conteudo/feed/novo"><CirclePlus />Nova matéria</Link></Button>}</div>} />
 
-      <section className="overflow-hidden rounded-xl border border-genesis-border bg-genesis-surface shadow-sm">
-        <div className="grid gap-3 border-b border-genesis-border bg-genesis-bg/70 p-4 md:grid-cols-[minmax(15rem,1fr)_12rem_15rem_auto_auto] md:items-end">
-          <label className="text-xs font-bold uppercase tracking-wide text-genesis-muted">Buscar matéria
-            <input value={query.q} onChange={(event) => setQuery({ ...query, q: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); setApplied(query); setPage(1); } }} placeholder="Título ou slug" className="mt-1.5 block h-10 w-full rounded-md border border-genesis-border bg-genesis-surface px-3 text-sm font-normal normal-case tracking-normal text-genesis-text" />
-          </label>
-          <label className="text-xs font-bold uppercase tracking-wide text-genesis-muted">Status
-            <select value={query.status} onChange={(event) => setQuery({ ...query, status: event.target.value as typeof query.status })} className="mt-1.5 block h-10 w-full rounded-md border border-genesis-border bg-genesis-surface px-3 text-sm font-normal normal-case tracking-normal text-genesis-text"><option value="all">Todos</option><option value="draft">Rascunhos</option><option value="published">Publicadas</option><option value="archived">Arquivadas</option></select>
-          </label>
-          <label className="text-xs font-bold uppercase tracking-wide text-genesis-muted">Categoria
-            <select value={query.categoryId} onChange={(event) => setQuery({ ...query, categoryId: event.target.value })} className="mt-1.5 block h-10 w-full rounded-md border border-genesis-border bg-genesis-surface px-3 text-sm font-normal normal-case tracking-normal text-genesis-text"><option value="">Todas</option>{categories.data?.items.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
-          </label>
-          <Button variant="outline" onClick={() => { setApplied(query); setPage(1); }}>Filtrar</Button>
-          <Button variant="ghost" onClick={() => { const cleared = { q: "", status: "all" as const, categoryId: "" }; setQuery(cleared); setApplied(cleared); setPage(1); }}><RefreshCw size={15} /> Limpar</Button>
-        </div>
+      <Card>
+        <CardHeader className="pb-4"><CardTitle className="text-base">Filtrar matérias</CardTitle></CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(16rem,1.5fr)_minmax(11rem,0.8fr)_minmax(12rem,1fr)_auto_auto] xl:items-end">
+          <div className="space-y-2"><Label htmlFor="feed-search">Buscar matéria</Label><Input id="feed-search" value={query.q} onChange={(event) => setQuery({ ...query, q: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyFilters(); } }} placeholder="Título ou slug" /></div>
+          <div className="space-y-2"><Label htmlFor="feed-status">Status</Label><Select value={query.status} onValueChange={(value: FeedFilter["status"]) => setQuery({ ...query, status: value })}><SelectTrigger id="feed-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos</SelectItem><SelectItem value="draft">Rascunhos</SelectItem><SelectItem value="published">Publicadas</SelectItem><SelectItem value="archived">Arquivadas</SelectItem></SelectContent></Select></div>
+          <div className="space-y-2"><Label htmlFor="feed-category">Categoria</Label><Select value={query.categoryId || "all"} onValueChange={(value) => setQuery({ ...query, categoryId: value === "all" ? "" : value })}><SelectTrigger id="feed-category"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todas</SelectItem>{categories.data?.items.map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}</SelectContent></Select></div>
+          <Button onClick={applyFilters}>Filtrar</Button><Button variant="outline" onClick={clearFilters}><RefreshCw />Limpar</Button>
+        </CardContent>
+      </Card>
 
-        {posts.isLoading ? <p role="status" className="py-16 text-center text-sm text-genesis-muted">Carregando matérias…</p> : posts.isError ? <div role="alert" className="m-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">Não foi possível consultar o Feed. Verifique se a API e a migration editorial estão ativas.</div> : posts.data?.items.length ? <>
-          <div className="divide-y divide-genesis-border">
-            {posts.data.items.map((post) => <PostRow key={post.id} post={post} onPublish={() => publish.mutate({ postId: post.id, revisionId: post.draftRevision?.id ?? "" })} onArchive={() => archive.mutate({ postId: post.id, revisionId: post.publishedRevision?.id ?? "" })} busy={publish.isPending || archive.isPending} />)}
-          </div>
-          <div className="flex items-center justify-between border-t border-genesis-border px-4 py-3 text-sm text-genesis-muted"><span>{posts.data.total} matéria(s) · página {page} de {pages}</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Anterior</Button><Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Próxima</Button></div></div>
-        </> : <div className="px-5 py-16 text-center"><BookOpen className="mx-auto text-genesis-primary" size={28} /><h2 className="mt-3 font-display text-xl font-bold text-genesis-text">Nenhuma matéria neste filtro</h2><p className="mt-1 text-sm text-genesis-muted">Comece registrando uma história, festa ou ação da Rádio 88 FM.</p><Link to="/conteudo/feed/novo" className="mt-5 inline-block"><Button><CirclePlus size={16} /> Criar matéria</Button></Link></div>}
-      </section>
+      <Card className="overflow-hidden">
+        <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4 sm:px-6"><div><CardTitle className="text-base">Matérias</CardTitle><p className="mt-1 text-sm text-muted-foreground">{posts.data ? `${posts.data.total} registro(s)` : "Lista editorial"}</p></div>{posts.data && <Badge variant="secondary">Página {page} de {pageCount}</Badge>}</CardHeader>
+        {posts.isLoading ? <div className="space-y-3 p-5" role="status" aria-label="Carregando matérias">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-16 w-full" />)}</div> : posts.isError ? <Alert variant="destructive" className="m-5"><AlertTitle>Falha ao carregar o Feed</AlertTitle><AlertDescription>Verifique se a API editorial está disponível e tente novamente.</AlertDescription></Alert> : posts.data?.items.length ? <>
+          <div className="hidden md:block"><Table><TableHeader><TableRow><TableHead>Matéria</TableHead><TableHead>Categoria</TableHead><TableHead>Status</TableHead><TableHead>Atualização</TableHead><TableHead className="text-right">Ações</TableHead></TableRow></TableHeader><TableBody>{posts.data.items.map((post) => <PostTableRow key={post.id} post={post} canEdit={canEdit} canPublish={canPublish} busy={publish.isPending || archive.isPending} onRelease={(kind) => setPendingRelease({ kind, post })} />)}</TableBody></Table></div>
+          <div className="divide-y md:hidden">{posts.data.items.map((post) => <PostCard key={post.id} post={post} canEdit={canEdit} canPublish={canPublish} busy={publish.isPending || archive.isPending} onRelease={(kind) => setPendingRelease({ kind, post })} />)}</div>
+          <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6"><span>{posts.data.total} matéria(s) · página {page} de {pageCount}</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Anterior</Button><Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage((value) => value + 1)}>Próxima</Button></div></div>
+        </> : <Empty className="min-h-64 border-0"><EmptyHeader><EmptyMedia variant="icon"><BookOpen /></EmptyMedia><EmptyTitle>Nenhuma matéria neste filtro</EmptyTitle><EmptyDescription>Altere os filtros ou comece uma nova história da Rádio 88 FM.</EmptyDescription></EmptyHeader>{canEdit && <EmptyContent><Button asChild><Link to="/conteudo/feed/novo"><CirclePlus />Criar matéria</Link></Button></EmptyContent>}</Empty>}
+      </Card>
     </div>
+    <AlertDialog open={Boolean(pendingRelease)} onOpenChange={(open) => { if (!open) setPendingRelease(null); }}>
+      <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{pendingRelease?.kind === "publish" ? "Solicitar publicação?" : "Solicitar retirada?"}</AlertDialogTitle><AlertDialogDescription>{pendingRelease?.kind === "publish" ? `Solicitar publicação de “${postTitle(pendingRelease.post)}”? A matéria só será considerada no ar após confirmação do site.` : `Solicitar retirada de “${pendingRelease ? postTitle(pendingRelease.post) : ""}”? A versão pública atual continuará no ar até o deploy ser confirmado.`}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction disabled={publish.isPending || archive.isPending} onClick={(event) => { event.preventDefault(); confirmRelease(); }}>{pendingRelease?.kind === "publish" ? "Solicitar publicação" : "Solicitar retirada"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+    </AlertDialog>
   </AppShell>;
 }
 
-function PostRow({ post, onPublish, onArchive, busy }: { post: EditorialPost; onPublish: () => void; onArchive: () => void; busy: boolean }) {
+function PostTableRow({ post, canEdit, canPublish, busy, onRelease }: { post: EditorialPost; canEdit: boolean; canPublish: boolean; busy: boolean; onRelease: (kind: "publish" | "archive") => void }) {
+  const title = postTitle(post);
   const publicUrl = feedPublicPostUrl(import.meta.env.VITE_FEED_SITE_BASE_URL, post.slug);
-  const title = post.draftRevision?.title ?? post.publishedRevision?.title ?? post.slug;
-  const revision = post.draftRevision ?? post.publishedRevision;
-  const canPublish = post.status !== "archived" && Boolean(post.draftRevision?.id);
-  const canArchive = post.status === "published" && Boolean(post.publishedRevision?.id);
-  return <article className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5">
-    <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${post.status === "published" ? "bg-emerald-50 text-emerald-800" : post.status === "archived" ? "bg-muted text-genesis-muted" : "bg-amber-50 text-amber-800"}`}>{post.status === "published" ? "Publicada" : post.status === "archived" ? "Arquivada" : "Rascunho"}</span>{post.category?.name && <span className="text-xs font-semibold text-genesis-muted">{post.category.name}</span>}</div><h2 className="mt-2 truncate font-display text-lg font-bold text-genesis-text">{title}</h2><p className="mt-1 truncate font-mono text-xs text-genesis-muted">/feed/{post.slug} · atualizado {new Date(post.updatedAt).toLocaleString("pt-BR")}</p></div>
-    <div className="flex flex-wrap gap-2"><Link to={`/conteudo/feed/${post.id}/editar`}><Button variant="outline" size="sm"><Pencil size={14} /> Editar</Button></Link>{canPublish && <Button size="sm" disabled={busy} onClick={() => { if (revision?.id && window.confirm(`Solicitar publicação de “${title}”?`)) onPublish(); }}><Send size={14} /> Publicar</Button>}{canArchive && <Button variant="outline" size="sm" disabled={busy} onClick={() => { if (post.publishedRevision?.id && window.confirm(`Solicitar retirada de “${title}”? A versão pública atual seguirá no ar até o deploy.`)) onArchive(); }}><Archive size={14} /> Retirar</Button>}{post.status === "published" && publicUrl && <a href={publicUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs font-semibold text-genesis-muted hover:bg-muted"><ExternalLink size={14} /> Ver</a>}</div>
-  </article>;
+  const status = statusFor(post.status);
+  return <TableRow>
+    <TableCell className="max-w-[28rem]"><p className="truncate font-medium">{title}</p><p className="mt-1 truncate font-mono text-xs text-muted-foreground">/feed/{post.slug}</p></TableCell>
+    <TableCell>{post.category?.name ?? "Sem categoria"}</TableCell><TableCell><Badge variant={status.variant}>{status.label}</Badge></TableCell>
+    <TableCell className="whitespace-nowrap text-muted-foreground">{new Date(post.updatedAt).toLocaleDateString("pt-BR")}</TableCell>
+    <TableCell><div className="flex justify-end gap-2">{canEdit && <Button asChild variant="outline" size="sm"><Link to={`/conteudo/feed/${post.id}/editar`}><Pencil />Editar</Link></Button>}{canPublish && post.status !== "archived" && post.draftRevision?.id && <Button size="sm" disabled={busy} onClick={() => onRelease("publish")}><Send />Publicar</Button>}{canPublish && post.status === "published" && post.publishedRevision?.id && <Button variant="outline" size="sm" disabled={busy} onClick={() => onRelease("archive")}><Archive />Retirar</Button>}{post.status === "published" && publicUrl && <Button asChild variant="ghost" size="sm"><a href={publicUrl} target="_blank" rel="noreferrer"><ExternalLink />Ver</a></Button>}</div></TableCell>
+  </TableRow>;
 }
 
-function releaseLabel(value: string) {
-  return value === "awaiting_confirmation" ? "aguardando confirmação no site" : value === "live" ? "publicada" : value;
+function PostCard({ post, canEdit, canPublish, busy, onRelease }: { post: EditorialPost; canEdit: boolean; canPublish: boolean; busy: boolean; onRelease: (kind: "publish" | "archive") => void }) {
+  const title = postTitle(post);
+  const publicUrl = feedPublicPostUrl(import.meta.env.VITE_FEED_SITE_BASE_URL, post.slug);
+  const status = statusFor(post.status);
+  return <article className="space-y-3 p-4"><div className="flex flex-wrap items-center gap-2"><Badge variant={status.variant}>{status.label}</Badge><span className="text-xs text-muted-foreground">{post.category?.name ?? "Sem categoria"}</span></div><h2 className="font-semibold">{title}</h2><p className="truncate font-mono text-xs text-muted-foreground">/feed/{post.slug} · atualizado {new Date(post.updatedAt).toLocaleString("pt-BR")}</p><div className="flex flex-wrap gap-2">{canEdit && <Button asChild variant="outline" size="sm"><Link to={`/conteudo/feed/${post.id}/editar`}><Pencil />Editar</Link></Button>}{canPublish && post.status !== "archived" && post.draftRevision?.id && <Button size="sm" disabled={busy} onClick={() => onRelease("publish")}><Send />Publicar</Button>}{canPublish && post.status === "published" && post.publishedRevision?.id && <Button variant="outline" size="sm" disabled={busy} onClick={() => onRelease("archive")}><Archive />Retirar</Button>}{post.status === "published" && publicUrl && <Button asChild variant="ghost" size="sm"><a href={publicUrl} target="_blank" rel="noreferrer"><ExternalLink />Ver</a></Button>}</div></article>;
 }
+
+function postTitle(post: EditorialPost) { return post.draftRevision?.title ?? post.publishedRevision?.title ?? post.slug; }
+function statusFor(status: EditorialPost["status"]) { return status === "published" ? { label: "Publicada", variant: "default" as const } : status === "archived" ? { label: "Arquivada", variant: "outline" as const } : { label: "Rascunho", variant: "secondary" as const }; }
+function releaseLabel(value: string) { return value === "awaiting_confirmation" ? "aguardando confirmação no site" : value === "live" ? "publicada" : value; }

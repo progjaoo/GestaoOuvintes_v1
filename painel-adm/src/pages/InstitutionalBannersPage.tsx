@@ -1,5 +1,5 @@
 import { SweepstakeTargetSelector } from "@/components/sweepstakes/SweepstakeTargetSelector";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -8,16 +8,73 @@ import {
   ImagePlus,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/contexts/AuthContext";
+import { hasPermission } from "@/services/permissions";
 import { AppShell, PageHeader } from "@/components/layout/AppShell";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { Input } from "@/components/ui/Input";
-import { LoadingBlock } from "@/components/ui/LoadingBlock";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/shadcn/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/shadcn/alert-dialog";
+import { Badge } from "@/components/ui/shadcn/badge";
+import { Button } from "@/components/ui/shadcn/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/shadcn/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/shadcn/dialog";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/shadcn/empty";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/shadcn/field";
+import { Input } from "@/components/ui/shadcn/input";
+import { Skeleton } from "@/components/ui/shadcn/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/shadcn/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/shadcn/table";
 import { api, ApiError } from "@/services/api";
 import type {
   InstitutionalBanner,
@@ -69,10 +126,15 @@ function errorMessage(error: unknown) {
 
 export function InstitutionalBannersPage() {
   usePageTitle("Banners institucionais");
+  const { user } = useAuth();
+  const canManage = hasPermission(user, "institutional_banner.manage");
+  const canUpload = hasPermission(user, "media.upload");
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<InstitutionalBanner | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<InstitutionalBanner | null>(null);
+  const pendingDeleteId = useRef<string | null>(null);
 
   const bannersQuery = useQuery({
     queryKey: ["institutional-banners"],
@@ -111,6 +173,7 @@ export function InstitutionalBannersPage() {
   });
 
   const move = (index: number, direction: -1 | 1) => {
+    if (!canManage || reorderMutation.isPending) return;
     const target = index + direction;
     if (target < 0 || target >= items.length) return;
     const ids = items.map(({ id }) => id);
@@ -119,7 +182,7 @@ export function InstitutionalBannersPage() {
   };
 
   const dropOn = (targetId: string) => {
-    if (!draggedId || draggedId === targetId) return;
+    if (!canManage || !draggedId || draggedId === targetId) return;
     const ids = items.map(({ id }) => id);
     const from = ids.indexOf(draggedId);
     const to = ids.indexOf(targetId);
@@ -128,161 +191,267 @@ export function InstitutionalBannersPage() {
     reorderMutation.mutate(ids);
   };
 
+  const bannerActions = (banner: InstitutionalBanner, index: number) => canManage ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label={`Mover ${banner.title} para cima`}
+        title="Mover para cima"
+        disabled={index === 0 || reorderMutation.isPending}
+        onClick={() => move(index, -1)}
+      >
+        <ArrowUp aria-hidden="true" />
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label={`Mover ${banner.title} para baixo`}
+        title="Mover para baixo"
+        disabled={index === items.length - 1 || reorderMutation.isPending}
+        onClick={() => move(index, 1)}
+      >
+        <ArrowDown aria-hidden="true" />
+      </Button>
+      <Button type="button" variant="outline" size="sm" onClick={() => { setEditing(banner); setDialogOpen(true); }}>
+        <Pencil aria-hidden="true" />
+        Editar
+      </Button>
+      <Button
+        type="button"
+        variant={banner.active ? "secondary" : "default"}
+        size="sm"
+        disabled={toggleMutation.isPending}
+        onClick={() => toggleMutation.mutate({ id: banner.id, active: !banner.active })}
+      >
+        {banner.active ? "Desativar" : "Ativar"}
+      </Button>
+      <Button
+        type="button"
+        variant="destructive"
+        size="icon"
+        aria-label={`Remover banner ${banner.title}`}
+        disabled={deleteMutation.isPending}
+        onClick={() => {
+          pendingDeleteId.current = banner.id;
+          setPendingDelete(banner);
+        }}
+      >
+        <Trash2 aria-hidden="true" />
+      </Button>
+    </div>
+  ) : <span className="text-sm text-muted-foreground">Somente consulta</span>;
+
+  const bannerImage = (banner: InstitutionalBanner) => (
+    <div className="aspect-video overflow-hidden rounded-md border bg-muted">
+      {banner.imageUrl ? (
+        <img src={banner.imageUrl} alt={banner.altText} className="h-full w-full object-contain" loading="lazy" />
+      ) : (
+        <div className="grid h-full place-items-center px-3 text-center text-xs text-muted-foreground">
+          Imagem indisponível
+        </div>
+      )}
+    </div>
+  );
+
+  const bannerBadges = (banner: InstitutionalBanner) => (
+    <div className="flex flex-wrap items-center gap-2">
+      <Badge variant={banner.active ? "default" : "secondary"}>
+        {banner.active ? "Ativo" : "Inativo"}
+      </Badge>
+      {primaryEnabled && banner.isPrimary && <Badge variant="secondary">Principal</Badge>}
+      <Badge variant="outline">
+        {institutionalBannerActionLabels[
+          resolveInstitutionalBannerActionType(banner.actionType, banner.destinationUrl)
+        ]}
+      </Badge>
+    </div>
+  );
+
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1500px] space-y-6">
+      <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-5">
         <PageHeader
           eyebrow="Site institucional"
           title="Banners institucionais"
-          description="Gerencie as imagens do carrossel e escolha um destaque temporário para a abertura do site."
+          description="Revise a ordem, os destinos e a publicação manual dos destaques do site."
           actions={
-            <Button onClick={() => { setEditing(null); setDialogOpen(true); }}>
-              <Plus className="h-4 w-4" />
-              Novo banner
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void bannersQuery.refetch()}
+                disabled={bannersQuery.isFetching}
+              >
+                <RefreshCw aria-hidden="true" className={bannersQuery.isFetching ? "animate-spin" : ""} />
+                Atualizar
+              </Button>
+              {canManage && canUpload && (
+                <Button type="button" onClick={() => { setEditing(null); setDialogOpen(true); }}>
+                  <Plus aria-hidden="true" />
+                  Novo banner
+                </Button>
+              )}
+            </>
           }
         />
 
-        <div className="rounded-xl border border-genesis-border bg-accent p-4 text-sm text-genesis-muted">
-          As imagens são otimizadas pela API e armazenadas no Cloudflare R2. Formatos aceitos: JPEG, PNG, WebP e AVIF, até 10 MiB.
-        </div>
+        <Alert className="border-primary/25 bg-primary/5">
+          <ImagePlus aria-hidden="true" className="size-4" />
+          <AlertTitle>Ativação manual</AlertTitle>
+          <AlertDescription>
+            Publique ou desative cada banner pelos controles desta tela. Não há agenda automática: datas de campanhas e sorteios não alteram o status dos banners.
+            Imagens JPEG, PNG, WebP e AVIF são processadas pela API e armazenadas no Cloudflare R2 (até 10 MiB).
+          </AlertDescription>
+        </Alert>
+
         {bannersQuery.isSuccess && (
-          <p className="text-sm text-genesis-muted" role="status">
-            Abertura atual: <strong className="text-genesis-text">{primaryEnabled && currentPrimary ? currentPrimary.title : "banner branco institucional"}</strong>.
-            {primaryEnabled ? " O destaque abre primeiro; os demais seguem a ordem da lista." : " A seleção de banner principal ainda não está habilitada neste ambiente."}
-          </p>
+          <Card role="status" aria-label="Resumo da abertura do site">
+            <CardContent className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-medium">Abertura do site</p>
+                <p className="text-sm text-muted-foreground">
+                  {primaryEnabled && currentPrimary ? currentPrimary.title : "Banner branco institucional"}
+                </p>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {primaryEnabled ? "O destaque principal aparece primeiro; os demais seguem a ordem." : "A escolha de banner principal não está habilitada neste ambiente."}
+              </p>
+            </CardContent>
+          </Card>
         )}
 
         {bannersQuery.isLoading ? (
-          <LoadingBlock />
-        ) : bannersQuery.isError ? (
-          <div className="rounded-xl border border-red-100 bg-red-50 p-5 text-genesis-error">
-            Não foi possível carregar os banners.
+          <div className="space-y-3" role="status" aria-label="Carregando banners">
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-28 w-full" />
+            <Skeleton className="h-28 w-full" />
           </div>
+        ) : bannersQuery.isError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Não foi possível carregar os banners</AlertTitle>
+            <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <span>Os dados e as ações continuam protegidos. Tente carregar a lista novamente.</span>
+              <Button type="button" variant="outline" size="sm" onClick={() => void bannersQuery.refetch()} disabled={bannersQuery.isFetching}>
+                <RefreshCw aria-hidden="true" className={bannersQuery.isFetching ? "animate-spin" : ""} />
+                Tentar novamente
+              </Button>
+            </AlertDescription>
+          </Alert>
         ) : items.length === 0 ? (
-          <EmptyState
-            icon={ImagePlus}
-            title="Nenhum banner promocional"
-            description="Adicione um banner e publique-o para exibir no site. Sem destaque selecionado, o branco abre o carrossel."
-          />
+          <Empty className="rounded-xl border bg-card px-6 py-12">
+            <EmptyHeader>
+              <EmptyMedia variant="icon"><ImagePlus aria-hidden="true" /></EmptyMedia>
+              <EmptyTitle>Nenhum banner cadastrado</EmptyTitle>
+              <EmptyDescription>
+                {canManage && canUpload
+                  ? "Adicione uma imagem e escolha o destino. A publicação e a ordem continuam sob controle manual."
+                  : "Quando houver banners cadastrados, eles aparecerão nesta lista."}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
-          <section className="space-y-3" aria-label="Ordem dos banners">
-            {items.map((banner, index) => (
-              <article
-                key={banner.id}
-                draggable
-                onDragStart={() => setDraggedId(banner.id)}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={() => dropOn(banner.id)}
-                className="grid gap-4 rounded-xl border border-genesis-border bg-genesis-surface p-4 shadow-sm transition hover:border-genesis-primary/30 sm:grid-cols-[220px_1fr_auto] sm:items-center"
-              >
-                <div className="aspect-video overflow-hidden rounded-lg bg-genesis-bg">
-                  {banner.imageUrl ? (
-                    <img
-                      src={banner.imageUrl}
-                      alt={banner.altText}
-                      className="h-full w-full object-contain"
-                    />
-                  ) : (
-                    <div className="grid h-full place-items-center text-xs text-genesis-muted">
-                      CDN ainda não configurado
+          <Card className="overflow-hidden">
+            <CardHeader className="flex flex-row items-start justify-between gap-4 border-b px-4 py-4 sm:px-5">
+              <div>
+                <CardTitle className="text-base">Banners cadastrados</CardTitle>
+                <CardDescription className="mt-1">
+                  {canManage ? "Use as setas para reorganizar sem arrastar; publicação é manual." : "Ações de edição aparecem somente para perfis autorizados."}
+                </CardDescription>
+              </div>
+              <Badge variant="secondary" className="shrink-0">{items.length} {items.length === 1 ? "banner" : "banners"}</Badge>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="hidden md:block">
+                <div className="w-full overflow-x-auto">
+                  <Table aria-label="Banners institucionais">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead scope="col" className="w-36 px-4">Prévia</TableHead>
+                        <TableHead scope="col" className="min-w-64 px-4">Banner e destino</TableHead>
+                        <TableHead scope="col" className="px-4">Status</TableHead>
+                        <TableHead scope="col" className="px-4">Posição</TableHead>
+                        <TableHead scope="col" className="px-4 text-right">Ações</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {items.map((banner, index) => (
+                        <TableRow
+                          key={banner.id}
+                          draggable={canManage}
+                          onDragStart={() => setDraggedId(banner.id)}
+                          onDragOver={(event) => event.preventDefault()}
+                          onDrop={() => dropOn(banner.id)}
+                          onDragEnd={() => setDraggedId(null)}
+                        >
+                          <TableCell className="w-36 px-4">{bannerImage(banner)}</TableCell>
+                          <TableCell className="max-w-[30rem] px-4 py-3">
+                            <div className="space-y-1.5">
+                              {bannerBadges(banner)}
+                              <h2 className="font-medium text-foreground">{banner.title}</h2>
+                              <p className="line-clamp-2 text-sm text-muted-foreground">{banner.altText}</p>
+                              {banner.destinationUrl && (
+                                <a href={banner.destinationUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline">
+                                  Ver destino <ExternalLink aria-hidden="true" className="size-3.5" />
+                                </a>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="px-4">{banner.active ? "Publicado" : "Não publicado"}</TableCell>
+                          <TableCell className="px-4 tabular-nums">{banner.displayOrder}</TableCell>
+                          <TableCell className="px-4">
+                            <div className="flex justify-end">{bannerActions(banner, index)}</div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+              <div className="divide-y md:hidden" aria-label="Banners em lista compacta">
+                {items.map((banner, index) => (
+                  <article
+                    key={banner.id}
+                    draggable={canManage}
+                    onDragStart={() => setDraggedId(banner.id)}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={() => dropOn(banner.id)}
+                    onDragEnd={() => setDraggedId(null)}
+                    className="grid gap-3 p-4"
+                  >
+                    {bannerImage(banner)}
+                    {bannerBadges(banner)}
+                    <div>
+                      <h2 className="font-medium text-foreground">{banner.title}</h2>
+                      <p className="mt-1 text-sm text-muted-foreground">{banner.altText}</p>
+                      {banner.destinationUrl && (
+                        <a href={banner.destinationUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline">
+                          Ver destino <ExternalLink aria-hidden="true" className="size-3.5" />
+                        </a>
+                      )}
                     </div>
-                  )}
-                </div>
-
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-genesis-muted">
-                      #{banner.displayOrder}
-                    </span>
-                    <Badge tone={banner.active ? "green" : "gray"}>
-                      {banner.active ? "Ativo" : "Inativo"}
-                    </Badge>
-                    {primaryEnabled && banner.isPrimary && <Badge tone="blue">Principal</Badge>}
-                    <Badge tone="blue">
-                      {institutionalBannerActionLabels[
-                        resolveInstitutionalBannerActionType(
-                          banner.actionType,
-                          banner.destinationUrl,
-                        )
-                      ]}
-                    </Badge>
-                  </div>
-                  <h2 className="mt-2 font-display text-lg font-semibold text-genesis-text">
-                    {banner.title}
-                  </h2>
-                  <p className="mt-1 line-clamp-2 text-sm text-genesis-muted">
-                    {banner.altText}
-                  </p>
-                  {banner.destinationUrl && (
-                    <a
-                      href={banner.destinationUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-genesis-primary"
-                    >
-                      Ver destino <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-2 sm:max-w-[220px] sm:justify-end">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="Mover para cima"
-                    disabled={index === 0 || reorderMutation.isPending}
-                    onClick={() => move(index, -1)}
-                  >
-                    <ArrowUp className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="Mover para baixo"
-                    disabled={index === items.length - 1 || reorderMutation.isPending}
-                    onClick={() => move(index, 1)}
-                  >
-                    <ArrowDown className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => { setEditing(banner); setDialogOpen(true); }}
-                  >
-                    <Pencil className="h-4 w-4" />
-                    Editar
-                  </Button>
-                  <Button
-                    variant={banner.active ? "secondary" : "primary"}
-                    onClick={() => toggleMutation.mutate({ id: banner.id, active: !banner.active })}
-                  >
-                    {banner.active ? "Desativar" : "Ativar"}
-                  </Button>
-                  <Button
-                    variant="danger"
-                    size="icon"
-                    aria-label="Remover banner"
-                    onClick={() => {
-                      if (window.confirm("Remover este banner?")) {
-                        deleteMutation.mutate(banner.id);
-                      }
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </article>
-            ))}
-          </section>
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+                      <p className="text-sm text-muted-foreground">Posição {banner.displayOrder}</p>
+                      {bannerActions(banner, index)}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
         )}
       </div>
 
       {dialogOpen && (
         <BannerDialog
+          key={editing?.id ?? "new-banner"}
           open
           banner={editing}
           primaryEnabled={primaryEnabled}
           currentPrimary={currentPrimary}
+          canUpload={canUpload}
           onOpenChange={(open) => {
             setDialogOpen(open);
             if (!open) setEditing(null);
@@ -294,6 +463,31 @@ export function InstitutionalBannersPage() {
           }}
         />
       )}
+      <AlertDialog open={Boolean(pendingDelete)} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover banner?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete ? `“${pendingDelete.title}” será removido da configuração institucional. Essa alteração não pode ser desfeita aqui.` : "Confirme a remoção deste banner."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                const bannerId = pendingDeleteId.current;
+                if (!bannerId) return;
+                pendingDeleteId.current = null;
+                deleteMutation.mutate(bannerId, { onSettled: () => setPendingDelete(null) });
+              }}
+              disabled={deleteMutation.isPending}
+            >
+              Confirmar remoção
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AppShell>
   );
 }
@@ -303,6 +497,7 @@ function BannerDialog({
   banner,
   primaryEnabled,
   currentPrimary,
+  canUpload,
   onOpenChange,
   onSaved,
 }: {
@@ -310,6 +505,7 @@ function BannerDialog({
   banner: InstitutionalBanner | null;
   primaryEnabled: boolean;
   currentPrimary?: InstitutionalBanner;
+  canUpload: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => Promise<void>;
 }) {
@@ -330,11 +526,23 @@ function BannerDialog({
   const [isPrimary, setIsPrimary] = useState(banner?.isPrimary ?? false);
   const [primaryChanged, setPrimaryChanged] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [filePreview, setFilePreview] = useState<string | null>(null);
+
+  const chooseFile = (nextFile: File | null) => {
+    setFile(nextFile);
+    setFilePreview(nextFile ? URL.createObjectURL(nextFile) : null);
+  };
+
+  useEffect(() => {
+    if (!filePreview) return;
+    return () => URL.revokeObjectURL(filePreview);
+  }, [filePreview]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       let mediaAssetId = banner?.mediaAssetId;
       if (file) {
+        if (!canUpload) throw new Error("Seu perfil não pode enviar imagens.");
         mediaAssetId = (await api.uploadInstitutionalBannerAsset(file)).id;
       }
 
@@ -391,126 +599,164 @@ function BannerDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={banner ? "Editar banner" : "Novo banner"}
-      description="Escolha a arte e sua ação. Um destaque pode substituir temporariamente a abertura branca."
     >
-      <form className="space-y-5" onSubmit={submit}>
-        <label className="block text-sm font-semibold text-genesis-text">
-          Título
-          <Input className="mt-2" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} />
-        </label>
-        <label className="block text-sm font-semibold text-genesis-text">
-          Texto alternativo
-          <Input className="mt-2" value={altText} onChange={(e) => setAltText(e.target.value)} maxLength={220} />
-          <span className="mt-1 block text-xs font-normal text-genesis-muted">
-            Descreva objetivamente a imagem para leitores de tela.
-          </span>
-        </label>
-        <label className="block text-sm font-semibold text-genesis-text">
-          Ação ao clicar
-          <select
-            className="mt-2 min-h-10 w-full rounded-md border border-genesis-border bg-genesis-surface px-3 text-base text-genesis-text outline-none transition focus:border-genesis-primary focus:ring-4 focus:ring-genesis-primary/10 sm:text-sm"
-            value={actionType}
-            onChange={(event) => {
-              const nextAction =
-                event.target.value as InstitutionalBannerActionType;
-              setActionType(nextAction);
-              if (nextAction !== "external_url") {
-                setDestinationUrl("");
-                setOpenInNewTab(false);
-              }
-            }}
-          >
-            <option value="sweepstake_page">Abrir página de sorteio</option>
-            <option value="none">Sem ação</option>
-            <option value="listener_registration_modal">
-              Abrir modal de cadastro/sorteio
-            </option>
-            <option value="external_url">Abrir link externo</option>
-          </select>
-        </label>
-        {actionType === "sweepstake_page" && <div className="flex flex-col gap-3"><SweepstakeTargetSelector value={sweepstakeId} onChange={setSweepstakeId} /><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={scrollToEntry} onChange={e=>setScrollToEntry(e.target.checked)} />Ir à seção de inscrição</label></div>}
-        {actionType === "external_url" && (
-          <label className="block text-sm font-semibold text-genesis-text">
-            Link de destino
-            <Input
-              className="mt-2"
-              type="url"
-              placeholder="https://..."
-              value={destinationUrl}
-              onChange={(e) => setDestinationUrl(e.target.value)}
-              required
-            />
-          </label>
-        )}
-        <label className="block text-sm font-semibold text-genesis-text">
-          {banner ? "Substituir imagem (opcional)" : "Imagem"}
-          <Input
-            className="mt-2"
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/avif"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-          <span className="mt-1 block text-xs font-normal text-genesis-muted">
-            Upload pelo painel otimiza e publica a imagem no Cloudflare R2. O novo banner será adicionado ao final da ordem atual.
-          </span>
-        </label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {actionType === "external_url" && (
-            <label className="flex items-center gap-3 rounded-lg border border-genesis-border p-3 text-sm font-semibold">
+      <DialogContent className="max-h-[90svh] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{banner ? "Editar banner" : "Novo banner"}</DialogTitle>
+          <DialogDescription>
+            Defina a imagem e o destino. A publicação é manual e não segue datas de sorteios ou campanhas.
+          </DialogDescription>
+        </DialogHeader>
+        <form className="space-y-5" onSubmit={submit}>
+          <FieldGroup className="gap-4">
+            <Field>
+              <FieldLabel htmlFor="banner-title">Título</FieldLabel>
+              <FieldContent>
+                <Input id="banner-title" autoComplete="off" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={160} required />
+              </FieldContent>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="banner-alt-text">Texto alternativo</FieldLabel>
+              <FieldContent>
+                <Input id="banner-alt-text" autoComplete="off" value={altText} onChange={(event) => setAltText(event.target.value)} maxLength={220} required />
+                <FieldDescription>Descreva objetivamente a imagem para leitores de tela.</FieldDescription>
+              </FieldContent>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="banner-action">Ação ao clicar</FieldLabel>
+              <Select
+                value={actionType}
+                onValueChange={(value) => {
+                  const nextAction = value as InstitutionalBannerActionType;
+                  setActionType(nextAction);
+                  if (nextAction !== "external_url") {
+                    setDestinationUrl("");
+                    setOpenInNewTab(false);
+                  }
+                }}
+              >
+                <SelectTrigger id="banner-action" aria-label="Ação ao clicar">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="sweepstake_page">Abrir página de sorteio</SelectItem>
+                    <SelectItem value="none">Sem ação</SelectItem>
+                    <SelectItem value="listener_registration_modal">Abrir modal de cadastro/sorteio</SelectItem>
+                    <SelectItem value="external_url">Abrir link externo</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            {actionType === "sweepstake_page" && (
+              <FieldGroup className="gap-3">
+                <SweepstakeTargetSelector value={sweepstakeId} onChange={setSweepstakeId} />
+                <label className="flex min-h-11 items-center gap-3 rounded-md border bg-card px-3 text-sm">
+                  <input type="checkbox" className="size-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" checked={scrollToEntry} onChange={(event) => setScrollToEntry(event.target.checked)} />
+                  Ir à seção de inscrição
+                </label>
+              </FieldGroup>
+            )}
+            {actionType === "external_url" && (
+              <Field>
+                <FieldLabel htmlFor="banner-destination">Link de destino</FieldLabel>
+                <FieldContent>
+                  <Input id="banner-destination" type="url" placeholder="https://..." value={destinationUrl} onChange={(event) => setDestinationUrl(event.target.value)} required />
+                </FieldContent>
+              </Field>
+            )}
+            <Field>
+              <FieldLabel htmlFor="banner-file">{banner ? "Substituir imagem (opcional)" : "Imagem"}</FieldLabel>
+              <FieldContent>
+                <Input
+                  id="banner-file"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/avif"
+                  disabled={!canUpload || saveMutation.isPending}
+                  onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
+                />
+                <FieldDescription>
+                  {canUpload
+                    ? "JPEG, PNG, WebP ou AVIF, até 10 MiB. O envio ao R2 ocorre somente ao salvar."
+                    : "Seu perfil pode editar os dados do banner, mas não tem permissão para enviar imagens."}
+                </FieldDescription>
+              </FieldContent>
+            </Field>
+          </FieldGroup>
+
+          {(filePreview || banner?.imageUrl) && (
+            <figure className="max-w-md space-y-2 rounded-lg border bg-muted/30 p-3">
+              <div className="aspect-video overflow-hidden rounded-md bg-muted">
+                <img src={filePreview ?? banner?.imageUrl ?? ""} alt={altText || "Prévia do banner"} className="h-full w-full object-contain" />
+              </div>
+              <figcaption className="text-xs text-muted-foreground">
+                {filePreview ? "Prévia local; ainda não enviada." : "Imagem atual"}
+              </figcaption>
+            </figure>
+          )}
+
+          <FieldGroup className="gap-3 sm:grid sm:grid-cols-2">
+            {actionType === "external_url" && (
+              <label className="flex min-h-11 items-center gap-3 rounded-md border bg-card px-3 text-sm">
+                <input type="checkbox" className="size-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" checked={openInNewTab} onChange={(event) => setOpenInNewTab(event.target.checked)} />
+                Abrir link em nova aba
+              </label>
+            )}
+            <label className="flex min-h-11 items-center gap-3 rounded-md border bg-card px-3 text-sm">
               <input
                 type="checkbox"
-                checked={openInNewTab}
-                onChange={(e) => setOpenInNewTab(e.target.checked)}
+                className="size-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                checked={active}
+                onChange={(event) => {
+                  setActive(event.target.checked);
+                  if (!event.target.checked) {
+                    setIsPrimary(false);
+                    if (banner?.isPrimary || isPrimary) setPrimaryChanged(true);
+                  }
+                }}
               />
-              Abrir link em nova aba
+              Publicar banner
             </label>
-          )}
-          <label className="flex items-center gap-3 rounded-lg border border-genesis-border p-3 text-sm font-semibold">
-            <input type="checkbox" checked={active} onChange={(e) => {
-              setActive(e.target.checked);
-              if (!e.target.checked) {
-                setIsPrimary(false);
-                if (banner?.isPrimary || isPrimary) setPrimaryChanged(true);
-              }
-            }} />
-            Publicar banner
-          </label>
-        </div>
-        <div className="space-y-2 rounded-lg border border-genesis-border p-3">
-          <label className="flex min-h-10 items-center gap-3 text-sm font-semibold">
-            <input
-              type="checkbox"
-              checked={isPrimary}
-              disabled={!active || !primaryEnabled || saveMutation.isPending}
-              aria-describedby="primary-banner-help"
-              onChange={(event) => {
-                setIsPrimary(event.target.checked);
-                setPrimaryChanged(true);
-              }}
-            />
-            Usar como banner principal
-          </label>
-          <p id="primary-banner-help" className="text-xs text-genesis-muted">
-            {primaryEnabled
-              ? "Substitui temporariamente o banner branco de abertura do site. Ao desmarcar, o banner branco volta a aparecer primeiro."
-              : "A seleção de banner principal ainda não está habilitada neste ambiente."}
-          </p>
-          {primaryEnabled && !active && <p className="text-xs text-genesis-muted">Publique o banner para usá-lo como principal.</p>}
-          {primaryChanged && isPrimary && currentPrimary && currentPrimary.id !== banner?.id && (
-            <p className="text-xs text-genesis-muted">Ao salvar, este banner substituirá {currentPrimary.title} como principal. O anterior continuará publicado.</p>
-          )}
-          {banner?.isPrimary && (!active || !isPrimary) && (
-            <p className="text-xs text-genesis-muted">Ao salvar, o banner branco será restaurado como abertura.</p>
-          )}
-        </div>
-        <div className="flex flex-col-reverse gap-2 border-t border-genesis-border pt-4 sm:flex-row sm:justify-end">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button type="submit" disabled={saveMutation.isPending}>
-            {saveMutation.isPending ? "Salvando..." : "Salvar banner"}
-          </Button>
-        </div>
-      </form>
+          </FieldGroup>
+
+          <section className="space-y-2 rounded-lg border bg-card p-3" aria-labelledby="primary-banner-heading">
+            <h3 id="primary-banner-heading" className="text-sm font-medium">Destaque de abertura</h3>
+            <label className="flex min-h-10 items-center gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                checked={isPrimary}
+                disabled={!active || !primaryEnabled || saveMutation.isPending}
+                aria-describedby="primary-banner-help"
+                onChange={(event) => {
+                  setIsPrimary(event.target.checked);
+                  setPrimaryChanged(true);
+                }}
+              />
+              Usar como banner principal
+            </label>
+            <p id="primary-banner-help" className="text-xs text-muted-foreground">
+              {primaryEnabled
+                ? "Substitui temporariamente o banner branco de abertura. Ao desmarcar, o branco volta a aparecer primeiro."
+                : "A seleção de banner principal ainda não está habilitada neste ambiente."}
+            </p>
+            {primaryEnabled && !active && <p className="text-xs text-muted-foreground">Publique o banner para usá-lo como principal.</p>}
+            {primaryChanged && isPrimary && currentPrimary && currentPrimary.id !== banner?.id && (
+              <p className="text-xs text-muted-foreground">Ao salvar, este banner substituirá {currentPrimary.title} como principal. O anterior continuará publicado.</p>
+            )}
+            {banner?.isPrimary && (!active || !isPrimary) && (
+              <p className="text-xs text-muted-foreground">Ao salvar, o banner branco será restaurado como abertura.</p>
+            )}
+          </section>
+
+          <DialogFooter className="sticky bottom-0 z-10 -mx-6 mt-5 border-t bg-background px-6 py-4">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+            <Button type="submit" disabled={saveMutation.isPending || (!banner && !canUpload)}>
+              {saveMutation.isPending ? "Salvando..." : "Salvar banner"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
     </Dialog>
   );
 }

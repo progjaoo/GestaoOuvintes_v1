@@ -113,7 +113,7 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Administração" })).toBeVisible();
     expect(await screen.findByText("Permissões · Gestor Marketing")).toBeVisible();
     expect(screen.getByRole("link", { name: "Acessos" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Papéis" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Papéis" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Usuários internos" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Permissões" })).not.toBeInTheDocument();
   });
@@ -156,10 +156,12 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: /entrar no painel/i }));
 
     expect(await screen.findByText("Limitado por escopo")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Exceção para Acessar Cadastros"), { target: { value: "ALLOW" } });
+    fireEvent.keyDown(screen.getByLabelText("Exceção para Acessar Cadastros"), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Permitir globalmente" }));
     fireEvent.change(screen.getByLabelText("Motivo da alteração (auditoria)"), { target: { value: "Acesso global aprovado" } });
     fireEvent.change(screen.getByLabelText("Confirme sua senha"), { target: { value: "password-super" } });
     fireEvent.click(screen.getByRole("button", { name: /salvar acessos/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar acessos" }));
 
     await waitFor(() => expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith("/api/admin/users/marketing-user/overrides"))).toBe(true));
     const updateCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith("/api/admin/users/marketing-user/overrides"));
