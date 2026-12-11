@@ -13,6 +13,7 @@ vi.mock("@/components/layout/AppShell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PageHeader: ({ title, actions }: { title: string; actions: ReactNode }) => <header><h1>{title}</h1>{actions}</header>,
 }));
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { permissions: ["feed.read", "feed.edit", "feed.publish"] } }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/services/api", () => ({
   ApiError: class extends Error {},
@@ -84,7 +85,8 @@ describe("orientações editoriais de mídia do Feed", () => {
     renderFeed(<FeedEditorPage />);
     addBlock("GIF");
     addBlock("Vídeo");
-    fireEvent.change(screen.getByLabelText("Fonte do vídeo"), { target: { value: "asset" } });
+    fireEvent.keyDown(screen.getByLabelText("Fonte do vídeo"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: /MP4/ }));
     expect(screen.getByText(/GIF: preserve a proporção original e a animação inteira/)).toHaveTextContent("1920 × 1080 px (16:9)");
     expect(screen.getByText(/Vídeo: preserve a proporção original/)).toHaveTextContent("1920 × 1080 px (16:9)");
     expect(screen.getAllByText(/Poster estático de GIF ou vídeo.*1920 × 1080 px \(16:9\)/)).toHaveLength(2);

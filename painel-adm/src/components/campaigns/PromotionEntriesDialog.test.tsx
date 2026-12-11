@@ -29,7 +29,7 @@ beforeEach(() => {
 describe("Inscritos por campanha", () => {
   it("opens through the campaign control without granting edit access", async () => {
     open(true);
-    fireEvent.click(await screen.findByRole("button", { name: "Inscritos" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Inscritos" }))[0]);
     expect(await screen.findByRole("table", { name: "Inscritos do sorteio" })).toBeVisible();
     expect(screen.getAllByText(response.data[0].registrationNumber).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Versão 3").length).toBeGreaterThan(0);
@@ -44,7 +44,7 @@ describe("Inscritos por campanha", () => {
   it("does not show the campaign control without both permissions", async () => {
     auth.user.permissions = ["campaign.read"];
     open(true);
-    expect(await screen.findByText("Promoção teste")).toBeVisible();
+    expect((await screen.findAllByText("Promoção teste"))[0]).toBeVisible();
     expect(screen.queryByRole("button", { name: "Inscritos" })).not.toBeInTheDocument();
   });
   it("hides returned contacts unless permissioned", async () => {

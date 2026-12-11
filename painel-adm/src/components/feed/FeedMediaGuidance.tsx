@@ -1,3 +1,5 @@
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/shadcn/alert";
+
 export type FeedMediaUsage = "card" | "opening" | "body" | "gif" | "video" | "poster";
 
 const guidance: Record<FeedMediaUsage, string> = {
@@ -12,11 +14,11 @@ const guidance: Record<FeedMediaUsage, string> = {
 export function FeedMediaGuidance({ usage }: { usage?: FeedMediaUsage }) {
   if (usage) return <p className="mt-2 text-xs leading-5 text-genesis-muted">{guidance[usage]}</p>;
 
-  return <div className="space-y-2 text-xs leading-5 text-genesis-muted">
-    <p className="font-semibold text-genesis-text">Padrões recomendados para o Feed</p>
-    <ul className="list-disc space-y-1 pl-4">
-      {(["card", "opening", "body", "poster"] as const).map((kind) => <li key={kind}>{guidance[kind]}</li>)}
-    </ul>
-    <p>São recomendações, não requisitos de upload. Arquivos antigos ou com outras dimensões continuam utilizáveis; não estique nem recorte automaticamente para atingir esses tamanhos.</p>
-  </div>;
+  return <Alert className="border-muted bg-muted/30 text-sm">
+    <AlertTitle>Padrões recomendados para o Feed</AlertTitle>
+    <AlertDescription className="space-y-2 text-xs leading-5">
+      <ul className="list-disc space-y-1 pl-4">{(["card", "opening", "body", "poster"] as const).map((kind) => <li key={kind}>{guidance[kind]}</li>)}</ul>
+      <p>São recomendações, não requisitos de upload. Arquivos antigos ou com outras dimensões continuam utilizáveis; não estique nem recorte automaticamente para atingir esses tamanhos.</p>
+    </AlertDescription>
+  </Alert>;
 }

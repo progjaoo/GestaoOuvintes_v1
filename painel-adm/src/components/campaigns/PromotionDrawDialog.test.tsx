@@ -39,7 +39,8 @@ describe("Apuração Phase4", () => {
   it("opens from campaigns for readers without needing contact permission, and never draws on open", async () => {
     auth.user.permissions = reads;
     open(true);
-    fireEvent.click(await screen.findByRole("button", { name: "Apuração" }));
+    fireEvent.keyDown((await screen.findAllByRole("button", { name: /Ações da campanha/ }))[0], { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Apuração" }));
     expect(await screen.findByText("Nenhuma apuração registrada")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Executar apuração" })).not.toBeInTheDocument();
     expect(api.drawPromotion).not.toHaveBeenCalled();
