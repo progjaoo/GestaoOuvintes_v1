@@ -1,0 +1,11 @@
+.env*
+**/.env*
+**/node_modules
+**/dist
+**/coverage
+**/security-reports
+**/local-dev
+**/backups
+**/*.dump
+**/*.private.*
+**/*.log
