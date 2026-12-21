@@ -13,16 +13,16 @@ function navigation(permissions: string[]) {
   return render(<MemoryRouter initialEntries={["/programas"]}><SidebarProvider><SidebarTrigger /><AppNavigation /><input aria-label="Editor" /></SidebarProvider></MemoryRouter>);
 }
 describe("AppNavigation", () => {
-  it.each([undefined, "false", "TRUE", "1"])("hides only the new listener link when the rollout flag is %s", (value) => {
+  it.each([undefined, "false", "TRUE", "1"])("keeps unified Cadastros navigation when the rollout flag is %s", (value) => {
     vi.stubEnv("VITE_LISTENER_ACCOUNTS_ENABLED", value);
     navigation(["listener.read"]);
     expect(screen.queryByRole("link", { name: "Ouvintes" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Cadastros legados" })).toHaveAttribute("href", "/ouvintes/cadastros");
+    expect(screen.getByRole("link", { name: "Cadastros" })).toHaveAttribute("href", "/ouvintes/cadastros");
   });
-  it("separates listener profiles from legacy registrations without changing the legacy route", () => {
+  it("keeps profiles accessible from unified Cadastros without changing the legacy route", () => {
     navigation(["listener.read"]);
-    expect(screen.getByRole("link", { name: "Ouvintes" })).toHaveAttribute("href", "/ouvintes/perfis");
-    expect(screen.getByRole("link", { name: "Cadastros legados" })).toHaveAttribute("href", "/ouvintes/cadastros");
+    expect(screen.queryByRole("link", { name: "Ouvintes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cadastros" })).toHaveAttribute("href", "/ouvintes/cadastros");
   });
   it("groups only permitted modules and preserves destinations", () => {
     navigation(["program.read", "feed.read", "user.read"]);

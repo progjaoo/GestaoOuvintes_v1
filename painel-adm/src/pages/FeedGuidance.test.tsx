@@ -9,6 +9,10 @@ import { FeedMediaPickerDialog } from "@/components/feed/FeedMediaPickerDialog";
 import { api } from "@/services/api";
 import type { EditorialMediaAsset } from "@/types/feed";
 
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { id: "editor-guidance", permissions: ["feed.read", "feed.write"] } }),
+}));
+
 vi.mock("@/components/layout/AppShell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PageHeader: ({ title, actions }: { title: string; actions: ReactNode }) => <header><h1>{title}</h1>{actions}</header>,
@@ -50,6 +54,7 @@ function addBlock(name: string) {
 describe("orientações editoriais de mídia do Feed", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     URL.createObjectURL = vi.fn(() => "blob:test-image");
     URL.revokeObjectURL = vi.fn();
@@ -80,11 +85,12 @@ describe("orientações editoriais de mídia do Feed", () => {
     expect(screen.getByRole("button", { name: "Adicionar imagem" })).toBeEnabled();
   });
 
-  it("orienta GIF, vídeo MP4 e os dois campos de poster", () => {
+  it("orienta GIF, vídeo MP4 e os dois campos de poster", async () => {
     renderFeed(<FeedEditorPage />);
     addBlock("GIF");
     addBlock("Vídeo");
-    fireEvent.change(screen.getByLabelText("Fonte do vídeo"), { target: { value: "asset" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Fonte do vídeo" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Arquivo MP4 do acervo" }));
     expect(screen.getByText(/GIF: preserve a proporção original e a animação inteira/)).toHaveTextContent("1920 × 1080 px (16:9)");
     expect(screen.getByText(/Vídeo: preserve a proporção original/)).toHaveTextContent("1920 × 1080 px (16:9)");
     expect(screen.getAllByText(/Poster estático de GIF ou vídeo.*1920 × 1080 px \(16:9\)/)).toHaveLength(2);

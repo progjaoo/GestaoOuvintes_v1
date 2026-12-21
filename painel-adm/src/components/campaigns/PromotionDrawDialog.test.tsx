@@ -1,3 +1,4 @@
+import "@/test/desktop-layout";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +40,8 @@ describe("Apuração Phase4", () => {
   it("opens from campaigns for readers without needing contact permission, and never draws on open", async () => {
     auth.user.permissions = reads;
     open(true);
-    fireEvent.click(await screen.findByRole("button", { name: "Apuração" }));
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Ações da campanha Promoção" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Apuração" }));
     expect(await screen.findByText("Nenhuma apuração registrada")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Executar apuração" })).not.toBeInTheDocument();
     expect(api.drawPromotion).not.toHaveBeenCalled();
@@ -77,14 +79,14 @@ describe("Apuração Phase4", () => {
     open();
     expect(await screen.findByText("Resultado nº 1")).toBeVisible();
     expect(screen.getByText("50")).toBeVisible();
-    expect(screen.getByText("00009007199254740993")).toBeVisible();
+    expect(screen.getByText("00009007199254740993", { selector: "td" })).toBeVisible();
     const rows = within(screen.getByRole("table", { name: "Suplentes" })).getAllByRole("row");
     expect(rows[1]).toHaveTextContent("alternate-one");
     expect(rows[2]).toHaveTextContent("alternate-two");
     fireEvent.click(screen.getByText("Identificadores de auditoria"));
     expect(screen.getByText("sha256-fixture")).toBeVisible();
     expect(screen.getByText("draw-1")).toBeVisible();
-    expect(screen.getByText(/Provisório: aguarda conferência/)).toBeVisible();
+    expect(screen.getByText(/Aguarda conferência das condições do regulamento/)).toBeVisible();
   });
   it("requires a trimmed reason, requests approval without drawing", async () => {
     vi.mocked(api.getPromotionDraws).mockResolvedValue({ ...historyBase, enabled: true, currentDraw: draw, pendingRedrawRequest: null });

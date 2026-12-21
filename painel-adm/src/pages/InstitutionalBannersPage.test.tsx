@@ -1,11 +1,12 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import "@/test/desktop-layout";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InstitutionalBannersPage } from "./InstitutionalBannersPage";
 import { api } from "@/services/api";
 import type { InstitutionalBanner } from "@/types/api";
 
-const auth = vi.hoisted(() => ({ user: { id: "editor", permissions: ["sweepstake.page.read"] as string[] } }));
+const auth = vi.hoisted(() => ({ user: { id: "editor", permissions: ["institutional_banner.read", "institutional_banner.manage", "sweepstake.page.read"] as string[] } }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => auth }));
 vi.mock("@/components/layout/AppShell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -34,13 +35,14 @@ async function openEditor(item = banner, enabled = true) {
   vi.mocked(api.listInstitutionalBanners).mockResolvedValue({ items: [item], capabilities: { primaryBanner: enabled } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><InstitutionalBannersPage /></QueryClientProvider>);
-  fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+  fireEvent.click(await within(await screen.findByRole("table", { name: "Banners institucionais" })).findByRole("button", { name: "Editar" }));
 }
 
 describe("selecao editorial do banner principal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    auth.user = { id: "editor", permissions: ["sweepstake.page.read"] };
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+    auth.user = { id: "editor", permissions: ["institutional_banner.read", "institutional_banner.manage", "sweepstake.page.read"] };
     vi.mocked(api.updateInstitutionalBanner).mockResolvedValue(banner);
   });
   afterEach(cleanup);
@@ -71,7 +73,7 @@ describe("selecao editorial do banner principal", () => {
   it("aguarda a capacidade da API e a publicacao do banner", async () => {
     await openEditor(banner, false);
     expect(screen.getByRole("checkbox", { name: "Usar como banner principal" })).toBeDisabled();
-    cleanup();
+    await act(async () => cleanup());
     await openEditor({ ...banner, active: false });
     const choice = screen.getByRole("checkbox", { name: "Usar como banner principal" });
     expect(choice).toBeDisabled();
@@ -84,13 +86,14 @@ describe("selecao editorial do banner principal", () => {
 describe("Plan017 banner com destino tipado", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    auth.user = { id: "editor", permissions: ["sweepstake.page.read"] };
+    auth.user = { id: "editor", permissions: ["institutional_banner.read", "institutional_banner.manage", "sweepstake.page.read"] };
     vi.mocked(api.updateInstitutionalBanner).mockResolvedValue(banner);
     vi.mocked(api.listSweepstakes).mockResolvedValue({ enabled: true, items: [{ id: "campaign-id", draft: { title: "Sorteio publicado" } }], pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 } } as Awaited<ReturnType<typeof api.listSweepstakes>>);
   });
   it("seleciona sorteio publicado por ID e envia destino sem URL arbitraria", async () => {
     await openEditor();
-    fireEvent.change(screen.getByLabelText("Ação ao clicar"), { target: { value: "sweepstake_page" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Ação ao clicar" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Abrir página de sorteio" }));
     await screen.findByRole("option", { name: "Sorteio publicado" });
     fireEvent.change(screen.getByLabelText("Sorteio publicado de destino"), { target: { value: "campaign-id" } });
     fireEvent.click(screen.getByLabelText("Ir à seção de inscrição"));
@@ -99,9 +102,10 @@ describe("Plan017 banner com destino tipado", () => {
     expect(api.listSweepstakes).toHaveBeenCalledWith({ page: 1, pageSize: 20, state: "published" }, expect.any(AbortSignal));
   });
   it("nao consulta destinos sem a capacidade editorial de leitura", async () => {
-    auth.user.permissions = [];
+    auth.user.permissions = ["institutional_banner.read", "institutional_banner.manage"];
     await openEditor();
-    fireEvent.change(screen.getByLabelText("Ação ao clicar"), { target: { value: "sweepstake_page" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Ação ao clicar" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Abrir página de sorteio" }));
     expect(screen.getByLabelText("Sorteio publicado de destino")).toBeDisabled();
     expect(api.listSweepstakes).not.toHaveBeenCalled();
     expect(api.updateInstitutionalBanner).not.toHaveBeenCalled();

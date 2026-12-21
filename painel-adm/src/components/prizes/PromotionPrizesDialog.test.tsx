@@ -1,3 +1,4 @@
+import "@/test/desktop-layout";
 import { MemoryRouter } from "react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -49,7 +50,8 @@ beforeEach(() => {
 describe("Phase5 prêmios e entregas", () => {
   it("opens campaign context for read permissions only without mutations", async () => {
     open(true);
-    fireEvent.click(await screen.findByRole("button", { name: "Prêmios e entregas" }));
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Ações da campanha Promoção teste" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Prêmios e entregas" }));
     expect(await screen.findByRole("table", { name: "Prêmios" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Configurar prêmio" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirmar alocação" })).not.toBeInTheDocument();
@@ -83,7 +85,7 @@ describe("Phase5 prêmios e entregas", () => {
     auth.user.permissions = [...reads, "promotion.prize.manage"];
     vi.mocked(api.getPromotionPrizes).mockResolvedValue({ enabled: false, items: [prize] });
     open();
-    expect(await screen.findByText(/Operação de prêmios desabilitada/)).toBeVisible();
+    expect(await screen.findByText(/Operação temporariamente desabilitada/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Configurar prêmio" })).toBeDisabled();
   });
   it("configures prize with explicit deadline in Brasilia and no invented default location", async () => {
@@ -196,12 +198,12 @@ describe("Phase5 prêmios e entregas", () => {
     const view = await openAward();
     vi.mocked(api.getPromotionAward).mockRejectedValue(new ApiError(403, "FORBIDDEN", "private"));
     fireEvent.click(screen.getByRole("button", { name: "Recarregar operação" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Dados anteriores foram ocultados");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Dados anteriores foram ocultados"));
     expect(screen.queryByText(`Inscrição ${award.registrationNumber} · Kit de teste`)).not.toBeInTheDocument();
     auth.user = { id: "other", permissions: reads };
     vi.mocked(api.getPromotionPrizes).mockReturnValue(new Promise(() => {}));
     view.update();
-    expect(screen.getByRole("status")).toHaveTextContent("Carregando prêmios");
+    expect(screen.getByRole("status")).toHaveTextContent("Carregando contemplados e entregas");
     view.unmount();
     await waitFor(() => expect(view.client.getQueryCache().getAll()).toHaveLength(0));
   });
