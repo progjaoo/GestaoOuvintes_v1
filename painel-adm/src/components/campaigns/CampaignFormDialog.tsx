@@ -89,6 +89,11 @@ export function CampaignFormDialog({
     event.preventDefault();
     setError("");
 
+    if (form.type === "sweepstake" && campaign?.type !== "sweepstake") {
+      setError("Novos sorteios devem ser criados no módulo Sorteios, com página e regulamento protegidos.");
+      return;
+    }
+
     if (
       !form.slug ||
       !form.name ||
@@ -217,10 +222,11 @@ export function CampaignFormDialog({
             onChange={(event) => update("type", event.target.value)}
           >
             <option value="registration">Cadastro de ouvintes</option>
-            <option value="sweepstake">Sorteio</option>
+            <option value="sweepstake" disabled={campaign?.type !== "sweepstake"}>Sorteio legado (somente existente)</option>
             <option value="engagement">Engajamento</option>
           </Select>
         </Field>
+        {!campaign && <p className="text-sm text-genesis-muted sm:col-span-2">Novas promoções autenticadas são criadas em Sorteios. Este editor preserva formulários e histórico legados.</p>}
         {canPublish && <div className="rounded-xl border border-genesis-border bg-accent p-4 sm:col-span-2">
           <label className="flex items-start gap-3 text-sm font-semibold text-genesis-text">
             <input

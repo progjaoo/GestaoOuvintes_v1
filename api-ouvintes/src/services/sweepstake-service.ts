@@ -119,7 +119,14 @@ async function getCampaign(
   );
   const campaign = result.rows[0];
   if (!campaign) throw campaignNotFound();
+  await rejectProtectedPromotionDraw(client, campaignId);
   return campaign;
+}
+
+async function rejectProtectedPromotionDraw(client: Pick<PoolClient, 'query'>, campaignId: string) {
+  if ((await client.query('SELECT 1 FROM promotion_policy WHERE campaign_id=$1 UNION ALL SELECT 1 FROM sweepstake_profile WHERE campaign_id=$1 LIMIT 1', [campaignId])).rowCount) {
+    throw new AppError(409, 'PROMOTION_DRAW_WORKFLOW_REQUIRED', 'Use a apuracao auditada da promocao.');
+  }
 }
 
 async function countLegacyUnlinked(
@@ -399,6 +406,7 @@ export async function drawSweepstake(input: {
       "sweepstake:" + input.campaignId,
     ]);
 
+    await rejectProtectedPromotionDraw(client, input.campaignId);
     const repeated = await findDrawByRequestToken(client, input.requestToken);
     if (repeated) {
       if (repeated.campaign_id !== input.campaignId) {
@@ -506,6 +514,7 @@ export async function redrawSweepstake(input: {
       "sweepstake:" + input.campaignId,
     ]);
 
+    await rejectProtectedPromotionDraw(client, input.campaignId);
     const repeated = await findDrawByRequestToken(client, input.requestToken);
     if (repeated) {
       if (repeated.campaign_id !== input.campaignId) {

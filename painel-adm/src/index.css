@@ -193,3 +193,63 @@ a {
     --sidebar-ring: var(--ring);
   }
 }
+
+
+/* Plano025: semantic theme scoped to the isolated development preview. */
+.plan025-preview,
+body:has(.plan025-preview) :is([role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]) {
+  --background: 210 20% 98%;
+  --foreground: 222 24% 15%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 24% 15%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 24% 15%;
+  --primary: 216 88% 44%;
+  --primary-foreground: 0 0% 100%;
+  --destructive: 0 72% 44%;
+  --destructive-foreground: 0 0% 100%;
+  --secondary: 214 30% 95%;
+  --secondary-foreground: 222 24% 20%;
+  --muted: 214 24% 96%;
+  --muted-foreground: 220 10% 42%;
+  --accent: 214 90% 95%;
+  --accent-foreground: 216 88% 35%;
+  --border: 218 22% 89%;
+  --input: 218 22% 85%;
+  --ring: 216 88% 44%;
+  --sidebar-background: 0 0% 100%;
+  --sidebar-foreground: 222 18% 25%;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  color: hsl(var(--foreground));
+  color-scheme: light;
+}
+.plan025-preview.dark,
+body:has(.plan025-preview.dark) :is([role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]) {
+  --background: 222 22% 9%;
+  --foreground: 210 25% 96%;
+  --card: 222 20% 12%;
+  --card-foreground: 210 25% 96%;
+  --popover: 222 20% 12%;
+  --popover-foreground: 210 25% 96%;
+  --primary: 214 95% 72%;
+  --primary-foreground: 222 30% 12%;
+  --destructive: 0 72% 44%;
+  --destructive-foreground: 0 0% 100%;
+  --secondary: 220 18% 18%;
+  --secondary-foreground: 210 25% 96%;
+  --muted: 220 18% 17%;
+  --muted-foreground: 215 16% 72%;
+  --accent: 216 40% 22%;
+  --accent-foreground: 213 95% 85%;
+  --border: 220 18% 24%;
+  --input: 220 18% 30%;
+  --sidebar-background: 222 20% 12%;
+  --sidebar-foreground: 210 25% 96%;
+  color: hsl(var(--foreground));
+  color-scheme: dark;
+}

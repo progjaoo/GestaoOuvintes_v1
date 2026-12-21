@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { pollInput } from '../schemas/poll.js';
 import type { AuthorizationContext } from './authorization-service.js';
 import { commandPoll, savePoll } from './poll-service.js';
+import { decideCalendarReconciliation } from './calendar-poll-reconcile-policy.js';
 
 const RADIO = 'radio-88';
 const payloadSchema = z.object({ programId: z.uuid(), poll: pollInput }).strict();
@@ -87,31 +88,48 @@ export function createCalendarPollMaterializer(db: Pool) {
 
         if (stage.poll_id) {
           const parsed = payloadSchema.safeParse(stage.payload);
-          const canRefreshScheduled = parsed.success
-            && Number(stage.linked_parser_revision ?? 0) < parserRevision
-            && stage.external_state === 'active'
-            && stage.poll_state === 'scheduled'
-            && stage.linked_future === true
-            && stage.linked_unchanged === true
-            && stage.same_edition === true
-            && stage.no_responses === true
-            && parsed.data.programId === stage.linked_program_id;
-          if (canRefreshScheduled && parsed.success) {
+          let targetEditionOccupied = false;
+          if (parsed.success && stage.same_edition !== true) {
+            const occupied = await db.query(`SELECT p.id FROM radio_poll p
+              JOIN radio_program_edition e ON (e.radio_key,e.program_id,e.id)=(p.radio_key,p.program_id,p.edition_id)
+              WHERE p.radio_key=$1 AND p.program_id=$2 AND p.id<>$3 AND p.state IN ('scheduled','published')
+                AND e.starts_at=$4 AND e.ends_at=$5 LIMIT 1`,
+            [RADIO,parsed.data.programId,stage.poll_id,parsed.data.poll.editionStartsAt,parsed.data.poll.editionEndsAt]);
+            targetEditionOccupied = Boolean(occupied.rowCount);
+          }
+          const decision = decideCalendarReconciliation({
+            hasLink:true,
+            eventCanceled:false,
+            validPayload:parsed.success,
+            pollState:stage.poll_state,
+            hasResponses:stage.no_responses !== true,
+            manuallyChanged:stage.linked_unchanged !== true,
+            targetEditionValid:parsed.success,
+            sameProgram:parsed.success && parsed.data.programId === stage.linked_program_id,
+            future:stage.linked_future === true,
+            contentChanged:stage.content_hash !== stage.linked_hash,
+            editionChanged:stage.same_edition !== true,
+            targetEditionOccupied,
+            externalState:stage.external_state,
+          });
+          if ((decision === 'refresh' || decision === 'reschedule') && parsed.success) {
             const refreshed = await savePoll(ctx, parsed.data.programId, {
               ...parsed.data.poll,
               slug: stage.linked_slug,
               version: Number(stage.poll_version),
             }, stage.poll_id);
             await db.query(`UPDATE radio_calendar_poll_link SET content_hash=$4,parser_revision=$5,
-              linked_at=clock_timestamp(),updated_at=clock_timestamp()
+              external_state='active',linked_at=clock_timestamp(),updated_at=clock_timestamp()
               WHERE radio_key=$1 AND source_id=$2 AND event_id=$3 AND external_state='active'`,
             [RADIO, sourceId, stage.event_id, stage.content_hash, parserRevision]);
             result.scheduled++;
             continue;
           }
-          await db.query(`UPDATE radio_calendar_poll_link SET external_state='review',updated_at=clock_timestamp()
-            WHERE radio_key=$1 AND source_id=$2 AND event_id=$3`, [RADIO, sourceId, stage.event_id]);
-          result.needsReview++;
+          if (decision === 'review') {
+            await db.query(`UPDATE radio_calendar_poll_link SET external_state='review',updated_at=clock_timestamp()
+              WHERE radio_key=$1 AND source_id=$2 AND event_id=$3`, [RADIO, sourceId, stage.event_id]);
+            result.needsReview++;
+          } else result.alreadyLinked++;
           continue;
         }
 

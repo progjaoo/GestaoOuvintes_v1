@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, THEME_STORAGE_KEY } from "@/contexts/ThemeContext";
 import { SidebarProvider } from "@/components/ui/shadcn/sidebar";

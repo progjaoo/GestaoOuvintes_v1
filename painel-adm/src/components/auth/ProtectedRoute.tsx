@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router";
 import { LoaderCircle } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { hasPermission } from "@/services/permissions";
@@ -40,5 +40,20 @@ export function PermissionRoute({ permission }: { permission: string | readonly 
     );
   }
 
+  return <Outlet />;
+}
+
+export function PermissionGroupsRoute({ groups }: { groups: readonly (readonly string[])[] }) {
+  const { user } = useAuth();
+  if (!groups.some(group => group.every(key => hasPermission(user, key)))) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-genesis-bg p-6">
+        <section className="max-w-lg rounded-xl border border-genesis-border bg-genesis-surface p-6 text-center">
+          <h1 className="font-display text-xl font-semibold text-genesis-text">Acesso não autorizado</h1>
+          <p className="mt-2 text-sm text-genesis-muted">Seu perfil não possui permissão para esta área.</p>
+        </section>
+      </main>
+    );
+  }
   return <Outlet />;
 }

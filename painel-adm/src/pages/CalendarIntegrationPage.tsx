@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import {
   AlertTriangle,
   CalendarDays,
@@ -13,7 +13,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
-import { AppShell, PageHeader } from "@/components/layout/AppShell";
+import { AppShell } from "@/components/layout/AppShell";
+import { PollAreaNavigation } from "@/components/polls/PollAreaNavigation";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/shadcn/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/shadcn/alert";
@@ -277,26 +278,29 @@ export function CalendarIntegrationPage() {
   }
 
   if (!hasAnyPermission) {
-    return <AppShell><PageHeader eyebrow="Operação" title="Agenda Google" description="Acesso não autorizado." /></AppShell>;
+    return <AppShell><main className="mx-auto flex w-full max-w-[88rem] flex-col gap-5"><header><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Agenda Google</h1><p className="mt-2 text-sm text-muted-foreground">Seu perfil não tem permissão para acessar esta área.</p></header></main></AppShell>;
   }
 
   return (
     <AppShell>
-      <div className="flex min-w-0 flex-col gap-6">
-        <PageHeader
-          eyebrow="Enquetes · Origem de conteúdo"
-          title="Agenda Google"
-          description="Consulte os eventos da agenda 88 - ENQUETE e confira o conteúdo antes de criar ou publicar qualquer enquete."
-          actions={<Button variant="outline" onClick={() => navigate("/enquetes")}>Voltar às enquetes</Button>}
-        />
+      <div className="mx-auto flex w-full min-w-0 max-w-[88rem] flex-col gap-5 sm:gap-6">
+        <header className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold tracking-tight text-pretty sm:text-3xl">Agenda Google</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">Conexão, fonte e permissões para a agenda de enquetes 88 - ENQUETE.</p>
+          </div>
+          <Button variant="outline" className="min-h-11 shrink-0" onClick={() => navigate("/enquetes/calendario")}>Voltar ao calendário</Button>
+        </header>
+        <PollAreaNavigation />
 
-        <Alert>
-          <ShieldCheck aria-hidden="true" />
-          <AlertTitle>Somente leitura, sem alterações na agenda</AlertTitle>
-          <AlertDescription>
-            O Gestão consulta a agenda privada. Não cria, edita nem exclui eventos no Google. Perguntas completas são criadas como enquetes e ficam disponíveis no horário do programa. Eventos incompletos ou conflitantes aguardam revisão; votos e participações são recebidos somente pelo site.
-          </AlertDescription>
-        </Alert>
+        <div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-5">
+          <Alert>
+            <ShieldCheck aria-hidden="true" />
+            <AlertTitle>Somente leitura, sem alterações na agenda</AlertTitle>
+            <AlertDescription>
+              O Gestão consulta a agenda privada. Não cria, edita nem exclui eventos no Google. Perguntas completas são criadas como enquetes e ficam disponíveis no horário do programa. Eventos incompletos ou conflitantes aguardam revisão; votos e participações são recebidos somente pelo site.
+            </AlertDescription>
+          </Alert>
 
         {!canRead && (
           <Alert variant="destructive">
@@ -306,7 +310,7 @@ export function CalendarIntegrationPage() {
           </Alert>
         )}
 
-        <section aria-labelledby="calendar-connection-title" className="rounded-xl border border-border bg-background p-5 sm:p-6">
+        <section aria-labelledby="calendar-connection-title" className="rounded-xl border border-border bg-card p-4 sm:p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
               <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><CalendarDays aria-hidden="true" /></span>
@@ -316,6 +320,14 @@ export function CalendarIntegrationPage() {
                 {canManage && statusQuery.data && (
                   <p className="mt-2 flex items-center gap-2 text-sm" role="status">
                     {statusQuery.data.connected ? <><CheckCircle2 className="size-4 text-emerald-600" /> Conectada · somente leitura</> : <><LockKeyhole className="size-4 text-muted-foreground" /> Ainda não conectada</>}
+                  </p>
+                )}
+                {canManage && statusQuery.data?.health?.connectionState === "reconnect_required" && (
+                  <p className="mt-2 text-sm text-destructive" role="alert">O Google recusou a renovação da autorização. Reconecte a conta antes da próxima leitura.</p>
+                )}
+                {canManage && statusQuery.data?.health && (
+                  <p className="mt-1 text-xs text-muted-foreground" role="status">
+                    Estado da leitura: {statusQuery.data.health.syncState.replaceAll("_", " ")} · Último sucesso: {formatDate(statusQuery.data.health.lastSuccessfulReadAt)}
                   </p>
                 )}
                 {canManage && statusQuery.isError && <p className="mt-2 text-sm text-destructive" role="alert">{statusQuery.error.message} Verifique se a integração está habilitada neste ambiente.</p>}
@@ -341,7 +353,7 @@ export function CalendarIntegrationPage() {
         </section>
 
         {canManage && (
-          <section aria-labelledby="calendar-source-title" className="rounded-xl border border-border bg-background p-5 sm:p-6">
+          <section aria-labelledby="calendar-source-title" className="rounded-xl border border-border bg-card p-4 sm:p-6">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h2 id="calendar-source-title" className="font-display text-lg font-semibold">Fonte 88 - ENQUETE</h2>
@@ -376,11 +388,11 @@ export function CalendarIntegrationPage() {
             {selectedSource && (
               <div className="mt-5 space-y-5">
                 {selectedSource.active && <p className="rounded-md border-l-2 border-primary pl-3 text-sm text-muted-foreground">A agenda ativa é consultada automaticamente no intervalo configurado no servidor. Perguntas válidas são preparadas e entram no ar somente dentro da janela do programa; conteúdo incompleto ou ambíguo fica para revisão.</p>}
-                <div className="grid gap-3 rounded-lg bg-muted/40 p-4 sm:grid-cols-3">
-                  <div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Agenda monitorada</p><p className="mt-1 break-all text-sm font-medium">88 - ENQUETE</p></div>
-                  <div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Programa padrão</p><p className="mt-1 text-sm font-medium">{selectedSource.programName}</p></div>
-                  <div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Última sincronização</p><p className="mt-1 text-sm font-medium">{formatDate(selectedSource.lastSyncAt)}</p></div>
-                </div>
+                <dl className="grid gap-4 border-y border-border py-4 sm:grid-cols-3">
+                  <div><dt className="text-xs text-muted-foreground">Agenda monitorada</dt><dd className="mt-1 break-all text-sm font-medium">88 - ENQUETE</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Programa padrão</dt><dd className="mt-1 text-sm font-medium">{selectedSource.programName}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Última sincronização</dt><dd className="mt-1 text-sm font-medium">{formatDate(selectedSource.lastSyncAt)}</dd></div>
+                </dl>
 
                 <FieldGroup className="grid gap-4 md:grid-cols-2">
                   <Field>
@@ -405,7 +417,7 @@ export function CalendarIntegrationPage() {
                 </FieldGroup>
 
                 <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-xs text-muted-foreground">Somente eventos da agenda fixa 88 - ENQUETE são consultados. A automação do serviço sincroniza em segundo plano quando habilitada; também é possível iniciar uma sincronização manual.</p>
+                  <p className="text-xs text-muted-foreground">Somente eventos da agenda fixa 88 - ENQUETE são consultados. A fonte ativa não garante que a última leitura ou aplicação tenha sido concluída.</p>
                   <div className="flex flex-wrap gap-2">
                     {canRead && configChanged && !selectedSource.active && (
                       <Button variant="outline" onClick={() => configureMutation.mutate()} disabled={configureMutation.isPending || !defaultProgramId || allowedProgramIds.length === 0}>
@@ -432,7 +444,7 @@ export function CalendarIntegrationPage() {
         )}
 
         {canRead && (
-          <section aria-labelledby="calendar-review-title" className="rounded-xl border border-border bg-background p-5 sm:p-6">
+          <section aria-labelledby="calendar-review-title" className="rounded-xl border border-border bg-card p-4 sm:p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h2 id="calendar-review-title" className="font-display text-lg font-semibold">Eventos importados para conferência</h2>
@@ -482,6 +494,7 @@ export function CalendarIntegrationPage() {
         )}
 
         <p className="flex items-start gap-2 text-xs text-muted-foreground"><LockKeyhole className="mt-0.5 size-4 shrink-0" />Credenciais e cursores ficam no backend. A interface nunca recebe refresh token nem oferece ações de edição/exclusão da agenda.</p>
+        </div>
       </div>
     </AppShell>
   );

@@ -1,3 +1,4 @@
+import { rejectProtectedLegacyCampaign } from './promotion-service.js';
 import { createHmac, randomUUID } from "node:crypto";
 import { and, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "../database/client.js";
@@ -277,6 +278,7 @@ export async function registerAndParticipate(
   context: RequestContext,
 ) {
   const campaign = await findActiveCampaignById(input.campaignId);
+  await rejectProtectedLegacyCampaign(campaign.id);
 
   if (input.privacyNoticeVersion !== campaign.privacyNoticeVersion) {
     throw new AppError(
@@ -472,6 +474,7 @@ export async function participateKnownListener(input: {
   platform: PublicPlatform;
 }) {
   const campaign = await findActiveCampaignById(input.campaignId);
+  await rejectProtectedLegacyCampaign(campaign.id);
   const device = await resolveDevice(input.deviceToken, input.platform);
 
   if (!device.listenerProfileId) {

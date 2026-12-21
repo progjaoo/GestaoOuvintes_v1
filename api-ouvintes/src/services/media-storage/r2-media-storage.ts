@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
 import type { MediaStorage } from "./media-storage.js";
@@ -25,16 +25,17 @@ function normalizeR2Cause(cause: unknown) {
 }
 
 export function normalizeR2StorageError(
-  operation: "put" | "delete",
+  operation: "put" | "get" | "delete",
   cause: unknown,
 ): AppError {
   const isUpload = operation === "put";
+  const isRead = operation === "get";
   return new AppError(
     502,
-    isUpload ? "R2_UPLOAD_FAILED" : "R2_DELETE_FAILED",
+    isUpload ? "R2_UPLOAD_FAILED" : isRead ? "R2_READ_FAILED" : "R2_DELETE_FAILED",
     isUpload
       ? "Nao foi possivel armazenar a imagem."
-      : "Nao foi possivel remover a imagem do armazenamento.",
+      : isRead ? "Nao foi possivel ler a imagem do armazenamento." : "Nao foi possivel remover a imagem do armazenamento.",
     { operation, ...normalizeR2Cause(cause) },
     { cause },
   );
@@ -112,6 +113,22 @@ export class R2MediaStorage implements MediaStorage {
       return { etag: result.ETag?.replaceAll('"', "") ?? null };
     } catch (cause) {
       throw normalizeR2StorageError("put", cause);
+    }
+  }
+
+  async get(key: string) {
+    try {
+      const result = await this.client.send(
+        new GetObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key }),
+      );
+      if (!result.Body) return null;
+      const body = Buffer.from(await result.Body.transformToByteArray());
+      return { body, contentType: result.ContentType ?? "application/octet-stream" };
+    } catch (cause) {
+      const status = (cause as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+      const name = (cause as { name?: string })?.name;
+      if (status === 404 || name === "NoSuchKey" || name === "NotFound") return null;
+      throw normalizeR2StorageError("get", cause);
     }
   }
 

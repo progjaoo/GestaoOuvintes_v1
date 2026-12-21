@@ -135,6 +135,8 @@ describe("SweepstakeDrawDialog", () => {
     render(<SweepstakeDrawDialog open campaign={campaign} onOpenChange={vi.fn()} />);
     await screen.findByText("Maria da Silva");
     fireEvent.click(screen.getByRole("button", { name: "Sortear novamente" }));
+    expect(mockedApi.redrawSweepstake).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar ressorteio legado" }));
 
     expect(await screen.findByText("João Pereira")).toBeInTheDocument();
     expect(mockedApi.redrawSweepstake).toHaveBeenCalledWith(

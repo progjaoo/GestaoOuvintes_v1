@@ -25,6 +25,7 @@ describe("panel authorization helpers", () => {
 
   it("chooses the first route currently allowed to the account", () => {
     expect(getDefaultAdminPath(user(["feed.read"]))).toBe("/conteudo/feed");
+    expect(getDefaultAdminPath(user(["header_advertisement.read"]))).toBe("/anuncios");
     expect(getDefaultAdminPath(user(["campaign.read", "listener.read"]))).toBe("/ouvintes/cadastros");
     expect(getDefaultAdminPath(user([]))).toBe("/sem-acesso");
   });

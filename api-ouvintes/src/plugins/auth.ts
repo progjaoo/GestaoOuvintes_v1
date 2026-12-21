@@ -34,6 +34,22 @@ export function requirePermission(permissionKey: string) {
   };
 }
 
+export function requireAnyPermissionGroup(groups: readonly (readonly string[])[]) {
+  return async function anyPermissionGroupPreHandler(request: FastifyRequest) {
+    if (!groups.some(group => group.every(key => hasGlobalPermission(request.authz, key)))) {
+      throw new AppError(403, "INSUFFICIENT_PERMISSION", "Permissao insuficiente.");
+    }
+  };
+}
+
+export function requireScopedPermission(permissionKey: string) {
+  return async function scopedPermissionPreHandler(request: FastifyRequest) {
+    if (!request.authz?.permissions.has(permissionKey)) {
+      throw new AppError(403, "INSUFFICIENT_PERMISSION", "Permissao insuficiente.");
+    }
+  };
+}
+
 export function requireResourcePermission(
   permissionKey: string,
   resolveResource: (

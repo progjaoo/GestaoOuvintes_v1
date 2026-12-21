@@ -6,6 +6,7 @@ export const participationFilters = z.object({
   pollId: z.uuid().optional(),
   state: participationState.optional(),
   after: z.uuid().optional(),
+  order: z.enum(['newest', 'oldest']).optional(),
 }).strict();
 export const participationModeration = z.object({
   version: z.number().int().positive(),

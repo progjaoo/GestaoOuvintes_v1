@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
+import {isSweepstakeMarker} from '../modules/sweepstakes/legacy-visibility.js';
 import { env } from "../config/env.js";
 import { campaignSlugParamsSchema, placementParamsSchema } from "../schemas/campaign.js";
 import {
@@ -35,6 +36,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
     if (isPublicConfigSnapshotReadEnabled()) {
       const snapshot = await readPublicConfigSnapshot();
       const campaign = snapshot.campaigns.find((item) => item.slug === slug);
+      if(campaign&&await isSweepstakeMarker(campaign.id))return {slug,active:false};
       reply.header("Cache-Control", publicConfigCacheControl(snapshot, campaign));
       return getSnapshotCampaign(snapshot, slug);
     }
@@ -49,6 +51,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
     if (isPublicConfigSnapshotReadEnabled()) {
       const snapshot = await readPublicConfigSnapshot();
       const result = getSnapshotPlacement(snapshot, placementKey);
+      if(result.campaign&&await isSweepstakeMarker(result.campaign.id))return {placement:placementKey,version:result.version,campaign:null};
       reply.header("Cache-Control", publicConfigCacheControl(snapshot, result.sourceCampaign));
       const { sourceCampaign: _sourceCampaign, ...response } = result;
       return response;
@@ -64,7 +67,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
     if (isPublicConfigSnapshotReadEnabled()) {
       const snapshot = await readPublicConfigSnapshot();
       const placement = getSnapshotPlacement(snapshot, input.placement);
-      if (!placement.campaign) {
+      if (!placement.campaign || await isSweepstakeMarker(placement.campaign.id)) {
         return {
           placement: input.placement,
           placementVersion: placement.version,

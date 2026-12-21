@@ -1,5 +1,7 @@
 import {createHmac,randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
+import {assertSamePrincipal} from '../modules/account88/repository.js';
+import type {ListenerAuthProof} from '../modules/account88/types.js';
 import {pool} from '../database/client.js';
 import {env} from '../config/env.js';
 import {AppError} from '../lib/errors.js';
@@ -50,10 +52,14 @@ async function findPublicPoll(where:string,value:string) {
 
 export function activePublicPoll(programId:string) { return findPublicPoll('p.program_id=$2',programId); }
 export function publicPollBySlug(slug:string) { return findPublicPoll('p.slug=$2',slug); }
-async function transaction<T>(pollId:string,token:string,action:(c:PoolClient,p:Record<string,any>,hash:string)=>Promise<T>){
+async function transaction<T>(pollId:string,token:string,action:(c:PoolClient,p:Record<string,any>,hash:string)=>Promise<T>,proof?:ListenerAuthProof){
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
+  if(proof){
+   await c.query('SELECT id FROM listener_account WHERE id=$1 FOR UPDATE',[proof.principal.listenerAccountId]);
+   await c.query('SELECT id FROM listener_profile WHERE id=$1 FOR UPDATE',[proof.principal.profileId]);
+  }
   await c.query('SELECT pg_advisory_xact_lock_shared(881188,12)');
   await c.query('SELECT key FROM radio_programming_scope WHERE key=$1 FOR SHARE',[RADIO]);
   const locked=await c.query('SELECT id FROM radio_poll WHERE radio_key=$1 AND id=$2 FOR UPDATE',[RADIO,pollId]);
@@ -87,7 +93,9 @@ async function knownProfile(c:PoolClient,hash:string){
  WHERE d.token_hash=$1 AND d.revoked_at IS NULL AND p.status='active' AND p.deleted_at IS NULL FOR SHARE OF p`,[hash]);
  return r.rows[0];
 }
+const account88Required=()=>fail('ACCOUNT88_IDENTIFICATION_REQUIRED','Use sua Conta 88 para se identificar.');
 export function pollIdentity(pollId:string,token:string,input:PollIdentityInput){
+ if(env.ACCOUNT88_IDENTIFIED_POLLS_ENABLED)throw account88Required();
  return transaction(pollId,token,async(c,p,hash)=>{
   await assertOpen(c,p);
   let profile=await knownProfile(c,hash);
@@ -109,12 +117,24 @@ export function pollIdentity(pollId:string,token:string,input:PollIdentityInput)
   return profile?{known:true,displayName:profile.name,neighborhood:profile.neighborhood}:{known:false};
  });
 }
-function receipt(row:Record<string,any>){return {status:'accepted' as const,submissionId:row.submission_id,pollId:row.poll_id,
+export interface PollReceipt {status:'accepted';submissionId:string;pollId:string;voteId:string|null;messageId:string|null;receivedAt:string;}
+function receipt(row:Record<string,any>):PollReceipt{return {status:'accepted' as const,submissionId:row.submission_id,pollId:row.poll_id,
  voteId:row.vote_id??null,messageId:row.participation_id??null,receivedAt:row.created_at.toISOString()};}
-export function submitPoll(pollId:string,token:string,input:PollSubmissionInput){
+export function submitPoll(pollId:string,token:string,input:PollSubmissionInput):Promise<PollReceipt>{
+ if(input.identified&&env.ACCOUNT88_IDENTIFIED_POLLS_ENABLED)throw account88Required();
+ return submitPollWithProof(pollId,token,input);
+}
+export function submitIdentifiedPoll(proof:ListenerAuthProof,pollId:string,token:string,input:PollSubmissionInput):Promise<PollReceipt>{
+ if(!env.POLLS_ENABLED||!env.PUBLIC_POLLS_ENABLED||!env.ACCOUNT88_IDENTIFIED_POLLS_ENABLED)throw new AppError(404,'ACCOUNT88_POLLS_DISABLED','Identificacao indisponivel.');
+ if(!input.identified||proof.principal.source!=='clerk')throw new AppError(400,'INVALID_POLL_IDENTIFICATION','Escolha se identificar com a Conta 88.');
+ return submitPollWithProof(pollId,token,input,proof);
+}
+function submitPollWithProof(pollId:string,token:string,input:PollSubmissionInput,proof?:ListenerAuthProof):Promise<PollReceipt>{
+ const principal=proof?{...proof.principal}:undefined;
  return transaction(pollId,token,async(c,p,hash)=>{
+  if(proof&&principal)assertSamePrincipal(principal,await proof.revalidate(c));
   const payloadHash=createHmac('sha256',env.DEVICE_TOKEN_SECRET).update(JSON.stringify({
-   optionId:input.optionId??null,message:input.message??null,identified:input.identified,privacyAccepted:input.privacyAccepted??false,
+   optionId:input.optionId??null,message:input.message??null,identified:input.identified,privacyAccepted:input.privacyAccepted??false,...(principal?{profileId:principal.profileId}:{}),
   })).digest('hex');
   const previous=await c.query('SELECT * FROM radio_poll_submission WHERE radio_key=$1 AND poll_id=$2 AND submission_id=$3',[RADIO,p.id,input.submissionId]);
   if(previous.rows[0]){
@@ -124,18 +144,28 @@ export function submitPoll(pollId:string,token:string,input:PollSubmissionInput)
   await assertOpen(c,p);validatePollSubmission({mode:p.mode,allow_message:p.allow_message,identification_policy:p.identification_policy},input);
   if((await c.query('SELECT id FROM radio_poll_submission WHERE radio_key=$1 AND poll_id=$2 AND device_token_hash=$3',[RADIO,p.id,hash])).rowCount)throw fail('POLL_ALREADY_SUBMITTED','Dispositivo ja participou desta enquete.');
   let profile;
-  if(input.identified){profile=await knownProfile(c,hash);if(!profile)throw fail('LISTENER_PROFILE_REQUIRED','Cadastre a identidade neste dispositivo.');}
+  if(principal){
+   if((await c.query("SELECT 1 FROM radio_poll_submission WHERE radio_key=$1 AND poll_id=$2 AND listener_profile_id=$3 AND identity_source='account88'",[RADIO,p.id,principal.profileId])).rowCount)
+    throw fail('POLL_ALREADY_SUBMITTED','Conta 88 ja participou desta enquete.');
+   profile=(await c.query('SELECT id AS profile_id,name,neighborhood FROM listener_profile WHERE id=$1',[principal.profileId])).rows[0];
+  }else if(input.identified){profile=await knownProfile(c,hash);if(!profile)throw fail('LISTENER_PROFILE_REQUIRED','Cadastre a identidade neste dispositivo.');}
   if(input.optionId&&!(await c.query(`SELECT id FROM radio_poll_option WHERE radio_key=$1 AND program_id=$2 AND poll_id=$3 AND id=$4 AND active`,[RADIO,p.program_id,p.id,input.optionId])).rowCount)throw new AppError(400,'INVALID_POLL_OPTION','Alternativa indisponivel.');
   await assertOpen(c,p);
+  if(proof&&principal){
+   assertSamePrincipal(principal,await proof.revalidate(c));
+   const device=(await c.query(`INSERT INTO listener_device(token_hash,platform) VALUES($1,'web_desktop')
+    ON CONFLICT(token_hash) DO UPDATE SET last_seen_at=clock_timestamp() RETURNING id`,[hash])).rows[0];
+   profile={...profile,device_id:device.id};
+  }
   let voteId=null,messageId=null;
   if(input.optionId){voteId=randomUUID();await c.query(`INSERT INTO radio_poll_vote(id,radio_key,program_id,poll_id,option_id,voter_key) VALUES($1,$2,$3,$4,$5,$6)`,[voteId,RADIO,p.program_id,p.id,input.optionId,randomUUID()]);}
   if(input.message){messageId=randomUUID();await c.query(`INSERT INTO radio_program_participation(id,radio_key,program_id,edition_id,poll_id,display_name,neighborhood,message)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[messageId,RADIO,p.program_id,p.edition_id,p.id,profile?.name??null,profile?.neighborhood??null,input.message]);}
   const saved=await c.query(`INSERT INTO radio_poll_submission(radio_key,program_id,edition_id,poll_id,submission_id,device_token_hash,payload_hash,
-   listener_profile_id,listener_device_id,identified,privacy_accepted_at,privacy_notice_version,display_name,neighborhood,vote_id,participation_id)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CASE WHEN $16 THEN clock_timestamp() END,$11,$12,$13,$14,$15) RETURNING *`,
+   listener_profile_id,listener_device_id,identified,privacy_accepted_at,privacy_notice_version,display_name,neighborhood,vote_id,participation_id,identity_source)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CASE WHEN $16 THEN clock_timestamp() END,$11,$12,$13,$14,$15,$17) RETURNING *`,
    [RADIO,p.program_id,p.edition_id,p.id,input.submissionId,hash,payloadHash,profile?.profile_id??null,profile?.device_id??null,input.identified,
-    input.privacyAccepted?POLL_PRIVACY_VERSION:null,profile?.name??null,profile?.neighborhood??null,voteId,messageId,input.privacyAccepted??false]);
+    input.privacyAccepted?POLL_PRIVACY_VERSION:null,profile?.name??null,profile?.neighborhood??null,voteId,messageId,input.privacyAccepted??false,principal?'account88':input.identified?'legacy_profile':'device']);
   return receipt(saved.rows[0]);
- });
+ },proof);
 }

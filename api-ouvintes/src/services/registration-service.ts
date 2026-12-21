@@ -1,3 +1,4 @@
+import { rejectProtectedLegacyCampaign } from './promotion-service.js';
 import {
   and,
   asc,
@@ -83,6 +84,7 @@ export async function createListenerRegistration(
   context: RegistrationRequestContext,
 ) {
   const campaign = await findActiveCampaignForRegistration(input.campaignSlug);
+  await rejectProtectedLegacyCampaign(campaign.id);
 
   if (input.privacyNoticeVersion !== campaign.privacyNoticeVersion) {
     throw new AppError(

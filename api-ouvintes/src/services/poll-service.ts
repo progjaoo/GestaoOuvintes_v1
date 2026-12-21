@@ -6,7 +6,7 @@ import { AppError } from '../lib/errors.js';
 import type { AuthorizationContext } from './authorization-service.js';
 import { pollWindow, assertPollTransition, assertPollStructureUnchanged, type PollState } from './poll-policy.js';
 import { assertConcreteEdition } from './poll-edition.js';
-import type { PollInput } from '../schemas/poll.js';
+import type { PollInput, PollListFilters } from '../schemas/poll.js';
 import type { WeeklySlot, ProgrammingException } from './programming-resolver.js';
 export const localPollSnapshot=new LocalPollSnapshotStore(env.POLLS_PUBLIC_LOCAL_SNAPSHOT_FILE);
 const RADIO='radio-88';
@@ -40,10 +40,15 @@ function dto(p:Row){return {id:p.id,programId:p.program_id,programName:p.program
  mode:p.mode??'mixed',...(p.image_url?{imageUrl:p.image_url}:{}),identificationPolicy:p.identification_policy,allowMessage:(p.mode??'mixed')!=='vote',options:p.options,
  editionStartsAt:p.edition_starts_at.toISOString(),editionEndsAt:p.edition_ends_at.toISOString(),startsAt:p.starts_at.toISOString(),endsAt:p.ends_at.toISOString(),
  state:p.state,version:p.version,totalVotes:p.total_votes};}
-export async function listPolls(ctx:AuthorizationContext,filter:{programId?:string;state?:string;after?:string}){
+export async function listPolls(ctx:AuthorizationContext,filter:PollListFilters){
+ const search=filter.q?'%'+filter.q.replace(/[\\%_]/g,'\\$&')+'%':null;
  const r=await pool.query(selectPoll+` WHERE p.radio_key=$1 AND ${authorized}
- AND ($6::uuid IS NULL OR p.program_id=$6) AND ($7::text IS NULL OR p.state=$7) AND ($8::uuid IS NULL OR p.id>$8) ORDER BY p.id LIMIT 101`,
- [...args(ctx,'poll.read'),filter.programId??null,filter.state??null,filter.after??null]);
+ AND ($6::uuid IS NULL OR p.program_id=$6) AND ($7::text IS NULL OR p.state=$7) AND ($8::uuid IS NULL OR p.id>$8)
+ AND ($9::text IS NULL OR p.question ILIKE $9 OR p.context ILIKE $9 OR p.slug ILIKE $9 OR pr.name ILIKE $9)
+ AND ($10::date IS NULL OR (e.starts_at >= ($10::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+ AND e.starts_at < (($10::date+1)::timestamp AT TIME ZONE 'America/Sao_Paulo')))
+ ORDER BY p.id LIMIT 101`,
+ [...args(ctx,'poll.read'),filter.programId??null,filter.state??null,filter.after??null,search,filter.edition??null]);
  return {items:r.rows.slice(0,100).map(dto),nextCursor:r.rows.length>100?r.rows[99].id:null};
 }
 async function read(c:Pick<PoolClient,'query'>,ctx:AuthorizationContext,id:string,key:string,lock=false){

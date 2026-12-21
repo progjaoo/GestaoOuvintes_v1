@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 process.env.NODE_ENV = "test";
@@ -14,6 +15,8 @@ const {
   getSnapshotCampaign,
   getSnapshotPlacement,
   publicConfigCacheControl,
+  parseSnapshot,
+  selectHeaderAdvertisementRevision,
 } = await import("../src/services/public-config-snapshot.js");
 
 const campaignId = "0f941a9f-148c-44f9-9443-193f73f7c190";
@@ -104,6 +107,29 @@ describe("public config snapshot contract", () => {
       startsAt: "2026-10-16T12:00:00.000Z",
       endsAt: "2026-10-16T13:00:00.000Z",
     });
+  });
+
+  it("parses legacy snapshots without adding headerAdvertisements to their content hash", () => {
+    const legacyContent = {
+      schemaVersion: snapshot.schemaVersion,
+      namespace: snapshot.namespace,
+      campaigns: snapshot.campaigns,
+      placements: snapshot.placements,
+      banners: snapshot.banners,
+    };
+    const legacyRevision = createHash("sha256").update(JSON.stringify(legacyContent)).digest("hex");
+    const parsed = parseSnapshot({ ...legacyContent, revision: legacyRevision, generatedAt: snapshot.generatedAt });
+
+    expect(parsed.revision).toBe(legacyRevision);
+    expect(parsed).not.toHaveProperty("headerAdvertisements");
+  });
+
+  it("uses only the published pointer during unrelated syncs, unless a publish supplies its candidate", () => {
+    const state = { publishedRevision: 10, pendingRevision: 11 };
+
+    expect(selectHeaderAdvertisementRevision(state)).toBe(10);
+    expect(selectHeaderAdvertisementRevision(state, 12)).toBe(12);
+    expect(selectHeaderAdvertisementRevision({ publishedRevision: null, pendingRevision: 11 })).toBeUndefined();
   });
 
   it("returns empty configuration for unknown placements and stable banner versions", () => {

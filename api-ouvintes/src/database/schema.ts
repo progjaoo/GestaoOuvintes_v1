@@ -349,3 +349,4 @@ export type ListenerDevice = typeof listenerDevices.$inferSelect;
 export type CampaignParticipation = typeof campaignParticipations.$inferSelect;
 export type SweepstakeDraw = typeof sweepstakeDraws.$inferSelect;
 export type SweepstakeDrawEntry = typeof sweepstakeDrawEntries.$inferSelect;
+export { musicRequestPolicy, musicRequests } from './music-request-schema.js';

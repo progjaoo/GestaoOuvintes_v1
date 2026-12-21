@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ImagePlus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/services/api';
-import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
+import { Button } from '@/components/ui/shadcn/button';
+import { Input } from '@/components/ui/shadcn/input';
+import { Textarea } from '@/components/ui/shadcn/textarea';
 import { Field } from '@/components/ui/Field';
 import type { RadioProgram } from '@/types/programming';
 
@@ -86,10 +87,10 @@ export function ProgramEditorForm({ initial, busy, save }: { initial: RadioProgr
 
   return (
     <form className="space-y-5" onSubmit={submit}>
-      <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
         <Field label="Nome do programa" htmlFor="program-name"><Input id="program-name" required minLength={2} maxLength={160} value={name} onChange={(event) => setName(event.target.value)} /></Field>
         <Field label="Slug" htmlFor="program-slug" hint="Endereço curto e único do programa."><Input id="program-slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={120} value={slug} onChange={(event) => setSlug(event.target.value)} /></Field>
-        <div className="sm:col-span-2"><Field label="Descrição curta" htmlFor="program-description"><Input id="program-description" maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} /></Field></div>
+        <div className="sm:col-span-2"><Field label="Descrição curta" htmlFor="program-description"><Textarea id="program-description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} /></Field></div>
         <div className="sm:col-span-2"><Field label="Locutores/apresentadores (nomes públicos)" htmlFor="program-presenters" hint="Separe os nomes por vírgula. Eles aparecem no site, mas não concedem acesso ao painel."><Input id="program-presenters" placeholder="Ex.: Apresentador 1, Apresentadora 2" value={presenters} onChange={(event) => setPresenters(event.target.value)} /></Field></div>
       </div>
 
@@ -100,14 +101,14 @@ export function ProgramEditorForm({ initial, busy, save }: { initial: RadioProgr
           <div className="mt-3 rounded-md border border-dashed border-genesis-border p-3" role="group" aria-label="Selecionar ou arrastar imagem do programa"
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => { event.preventDefault(); selectImage(event.dataTransfer.files[0]); }}>
-            <Button type="button" variant="outline" disabled={busy || uploading} onClick={openImagePicker}>
+            <Button type="button" className="min-h-11" variant="outline" disabled={busy || uploading} onClick={openImagePicker}>
               <ImagePlus aria-hidden="true" className="h-4 w-4" />Escolher imagem
             </Button>
             <p className="mt-2 break-all text-xs text-genesis-muted" role="status">{file ? file.name : 'Ou arraste uma imagem do Finder para esta área.'}</p>
             <Input ref={fileInputRef} className="sr-only" tabIndex={-1} id="program-image" aria-label="Imagem do programa" type="file" accept="image/jpeg,image/png,image/webp,image/avif"
               onChange={(event) => { selectImage(event.target.files?.[0]); event.target.value = ''; }} />
           </div>
-          {(image || imageAssetId || file) && <Button className="mt-3 w-full sm:w-auto" type="button" variant="outline" onClick={() => { if (previewRef.current) URL.revokeObjectURL(previewRef.current); setFile(null); setImageAssetId(null); setPreview(null); previewRef.current = null; }}><Trash2 aria-hidden="true" className="h-4 w-4" />Remover imagem do programa</Button>}
+          {(image || imageAssetId || file) && <Button className="mt-3 min-h-11 w-full sm:w-auto" type="button" variant="outline" onClick={() => { if (previewRef.current) URL.revokeObjectURL(previewRef.current); setFile(null); setImageAssetId(null); setPreview(null); previewRef.current = null; }}><Trash2 aria-hidden="true" className="h-4 w-4" />Remover imagem do programa</Button>}
         </div>
         <div className="min-w-0 overflow-hidden rounded-md border border-genesis-border bg-genesis-surface">
           {image
@@ -122,7 +123,7 @@ export function ProgramEditorForm({ initial, busy, save }: { initial: RadioProgr
       </label>
       <div className="flex flex-col gap-3 border-t border-genesis-border pt-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs leading-5 text-genesis-muted">Salvar cria uma revisão pendente. Use “Publicar grade” para atualizar o institucional.</p>
-        <Button className="w-full shrink-0 sm:w-auto" type="submit" disabled={busy || uploading}>{uploading ? 'Enviando e salvando…' : 'Salvar programa'}</Button>
+        <Button className="min-h-11 w-full shrink-0 sm:w-auto" type="submit" disabled={busy || uploading}>{uploading ? 'Enviando e salvando…' : 'Salvar programa'}</Button>
       </div>
     </form>
   );

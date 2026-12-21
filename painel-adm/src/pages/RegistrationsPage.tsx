@@ -3,10 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Download,
   FileSpreadsheet,
-  Phone,
   RefreshCw,
-  UserRoundCheck,
-  UsersRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/services/api";
@@ -15,7 +12,7 @@ import { hasPermission } from "@/services/permissions";
 import { dateInputToIso } from "@/lib/formatters";
 import type { RegistrationFilters } from "@/types/api";
 import { AppShell, PageHeader } from "@/components/layout/AppShell";
-import { Button } from "@/components/ui/Button";
+import { Button } from "@/components/ui/shadcn/button";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
 import {
   emptyRegistrationFilters,
@@ -25,7 +22,8 @@ import {
 import { RegistrationList } from "@/components/registrations/RegistrationList";
 import { RegistrationDetailDialog } from "@/components/registrations/RegistrationDetailDialog";
 import { PaginationControls } from "@/components/registrations/PaginationControls";
-import { StatsCard } from "@/components/registrations/StatsCard";
+import { RegistrationAreaNavigation } from "@/components/registrations/RegistrationAreaNavigation";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/shadcn/alert";
 import { usePageTitle } from "@/hooks/usePageTitle";
 
 function toApiFilters(
@@ -62,15 +60,6 @@ export function RegistrationsPage() {
     () => toApiFilters(debouncedFilters, page),
     [debouncedFilters, page],
   );
-  const summaryBaseFilters = useMemo(
-    () => ({
-      page: 1,
-      pageSize: 1,
-      campaignId: debouncedFilters.campaignId || undefined,
-    }),
-    [debouncedFilters.campaignId],
-  );
-
   const campaignsQuery = useQuery({
     queryKey: ["campaigns"],
     queryFn: () => api.listCampaigns(),
@@ -80,19 +69,6 @@ export function RegistrationsPage() {
     queryFn: () => api.listRegistrations(apiFilters),
     placeholderData: (previous) => previous,
     refetchOnWindowFocus: true,
-  });
-  const totalQuery = useQuery({
-    queryKey: ["registration-total", summaryBaseFilters],
-    queryFn: () => api.listRegistrations(summaryBaseFilters),
-  });
-  const withPhoneQuery = useQuery({
-    queryKey: ["registration-with-phone", summaryBaseFilters],
-    queryFn: () =>
-      api.listRegistrations({
-        ...summaryBaseFilters,
-        hasPhone: true,
-      }),
-    enabled: canReadPhone,
   });
 
   const activeFilterCount = [
@@ -130,16 +106,12 @@ export function RegistrationsPage() {
   const refreshing = [
     campaignsQuery,
     registrationsQuery,
-    totalQuery,
-    ...(canReadPhone ? [withPhoneQuery] : []),
   ].some((query) => query.isFetching);
 
   const refreshData = async () => {
     await Promise.all([
       campaignsQuery.refetch(),
       registrationsQuery.refetch(),
-      totalQuery.refetch(),
-      ...(canReadPhone ? [withPhoneQuery.refetch()] : []),
     ]);
   };
 
@@ -171,11 +143,11 @@ export function RegistrationsPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1500px] space-y-6">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-6">
         <PageHeader
           eyebrow="Relacionamento"
-          title="Cadastros de ouvintes"
-          description="Consulte, filtre e exporte os cadastros recebidos pelas campanhas da Rádio 88 FM."
+          title="Cadastros"
+          description="Perfis de ouvintes e formulários legados, organizados por tipo de registro."
           actions={
             <>
               <Button
@@ -210,32 +182,11 @@ export function RegistrationsPage() {
             </>
           }
         />
-
-        <section className={`grid gap-3 ${canReadPhone ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-          <StatsCard
-            label="Total"
-            value={totalQuery.data?.pagination.total ?? 0}
-            hint="Cadastros na campanha selecionada"
-            icon={UsersRound}
-            loading={totalQuery.isLoading}
-          />
-          {canReadPhone && <StatsCard
-            label="Com telefone"
-            value={withPhoneQuery.data?.pagination.total ?? 0}
-            hint="Contatos que informaram telefone"
-            icon={Phone}
-            tone="yellow"
-            loading={withPhoneQuery.isLoading}
-          />}
-          <StatsCard
-            label="Resultado filtrado"
-            value={registrationsQuery.data?.pagination.total ?? 0}
-            hint="Quantidade após os filtros atuais"
-            icon={UserRoundCheck}
-            tone="red"
-            loading={registrationsQuery.isLoading}
-          />
-        </section>
+        <RegistrationAreaNavigation />
+        <div className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold tracking-tight">Submissões de formulários legados</h2>
+          <p className="text-sm text-muted-foreground">Histórico de campanhas consultado pelo registro de cada submissão.</p>
+        </div>
 
         <RegistrationFiltersPanel
           value={filters}
@@ -246,24 +197,16 @@ export function RegistrationsPage() {
           onClear={clearFilters}
         />
 
+        {registrationsQuery.data && !registrationsQuery.isError && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {registrationsQuery.data.pagination.total.toLocaleString("pt-BR")} {registrationsQuery.data.pagination.total === 1 ? "submissão encontrada" : "submissões encontradas"}
+          </p>
+        )}
+
         {registrationsQuery.isLoading ? (
           <LoadingBlock />
         ) : registrationsQuery.isError ? (
-          <div className="rounded-xl border border-red-100 bg-red-50 p-5">
-            <h2 className="font-display font-semibold text-red-800">
-              Não foi possível carregar os cadastros
-            </h2>
-            <p className="mt-2 text-sm text-red-700">
-              Verifique se a API está disponível e tente novamente.
-            </p>
-            <Button
-              variant="danger"
-              className="mt-4"
-              onClick={() => registrationsQuery.refetch()}
-            >
-              Tentar novamente
-            </Button>
-          </div>
+          <Alert variant="destructive"><AlertTitle>Não foi possível carregar os cadastros</AlertTitle><AlertDescription className="flex flex-wrap items-center justify-between gap-3">Verifique se a API está disponível e tente novamente.<Button variant="outline" onClick={() => void registrationsQuery.refetch()}>Tentar novamente</Button></AlertDescription></Alert>
         ) : (
           <>
             <RegistrationList

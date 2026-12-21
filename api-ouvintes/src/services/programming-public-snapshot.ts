@@ -1,4 +1,6 @@
 // Public read adapter: this module must never import database/client or an admin service.
+import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
+import {dirname} from 'node:path';
 import {GetObjectCommand,PutObjectCommand,S3Client} from '@aws-sdk/client-s3';
 import {programmingSnapshotSchema,type ProgrammingSnapshot} from './programming-contract.js';
 export {programmingSnapshotSchema,type ProgrammingSnapshot} from './programming-contract.js';
@@ -20,7 +22,16 @@ function storage(){
 }
 export function programmingPrefix(){return `programming/v1/${programmingNamespace()}`;}
 export async function putProgrammingSnapshot(snapshot:ProgrammingSnapshot){
- const payload=programmingSnapshotSchema.parse(snapshot),body=JSON.stringify(payload),s3=storage(),signal=AbortSignal.timeout(6000);
+ const payload=programmingSnapshotSchema.parse(snapshot),body=JSON.stringify(payload);
+ if(env.PROGRAMMING_PUBLIC_LOCAL_ENABLED){
+  const file=env.PROGRAMMING_PUBLIC_LOCAL_FILE!;
+  if(payload.namespace!==programmingNamespace())throw new Error('Snapshot namespace mismatch');
+  await mkdir(dirname(file),{recursive:true,mode:0o700});
+  await writeFile(file+'.tmp',body,{mode:0o600});
+  await rename(file+'.tmp',file);
+  cache={value:payload,expires:Date.now()+15_000};return;
+ }
+ const s3=storage(),signal=AbortSignal.timeout(6000);
  if(payload.namespace!==programmingNamespace())throw new Error('Snapshot namespace mismatch');
  // Immutable object first; current is updated only after the complete object exists.
  await s3.send(new PutObjectCommand({Bucket:env.R2_BUCKET_NAME,Key:`${programmingPrefix()}/releases/${payload.revision}.json`,Body:body,ContentType:'application/json',CacheControl:'public,max-age=31536000,immutable'}),{abortSignal:signal});
@@ -30,6 +41,13 @@ export async function putProgrammingSnapshot(snapshot:ProgrammingSnapshot){
 export async function readProgrammingSnapshot():Promise<ProgrammingSnapshot>{
  if(cache&&cache.expires>Date.now()&&Date.parse(cache.value.validUntil)>Date.now())return cache.value;
  try{
+  if(env.PROGRAMMING_PUBLIC_LOCAL_ENABLED){
+   const body=await readFile(env.PROGRAMMING_PUBLIC_LOCAL_FILE!,'utf8');
+   if(body.length>2_000_000)throw new Error('Invalid snapshot size');
+   const value=programmingSnapshotSchema.parse(JSON.parse(body));
+   if(value.namespace!==programmingNamespace()||Date.parse(value.validUntil)<=Date.now())throw new Error('Expired snapshot');
+   cache={value,expires:Date.now()+15_000};return value;
+  }
   const signal=AbortSignal.timeout(6000);
   const result=await storage().send(new GetObjectCommand({Bucket:env.R2_BUCKET_NAME,Key:`${programmingPrefix()}/current.json`}),{abortSignal:signal});
   if(!result.Body||(result.ContentLength??0)>2_000_000)throw new Error('Invalid snapshot size');

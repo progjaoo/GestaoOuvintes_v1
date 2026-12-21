@@ -1,3 +1,4 @@
+import {resolveSweepstakeBanners} from '../modules/sweepstakes/banner-destination.js';
 import { createHash } from "node:crypto";
 import {
   GetObjectCommand,
@@ -10,7 +11,10 @@ import { env } from "../config/env.js";
 import { db } from "../database/client.js";
 import { campaigns, campaignPlacements } from "../database/schema.js";
 import { institutionalBanners, mediaAssets } from "../database/banner-schema.js";
+import { headerAdvertisementReleases, headerAdvertisementState } from "../database/header-advertisement-schema.js";
+import { headerAdvertisementPublicSchema, type HeaderAdvertisementPublic } from "../schemas/header-advertisement.js";
 import { AppError } from "../lib/errors.js";
+import { readLocalPublicConfigSnapshot, writeLocalPublicConfigSnapshot } from "./public-config-local-demo.js";
 
 const campaignSchema = z.object({
   id: z.uuid(),
@@ -39,6 +43,9 @@ const bannerSchema = z.object({
   placementKey: z.string().min(1),
   imageUrl: z.string().url(),
   actionType: z.string(),
+  sweepstakeId:z.uuid().nullable().optional(),
+  scrollToEntry:z.boolean().optional(),
+  publicPath:z.string().optional(),
   destinationUrl: z.string().nullable(),
   openInNewTab: z.boolean(),
   order: z.number().int(),
@@ -52,6 +59,7 @@ const snapshotContentSchema = z.object({
   campaigns: z.array(campaignSchema),
   placements: z.array(placementSchema),
   banners: z.array(bannerSchema),
+  headerAdvertisements: z.array(headerAdvertisementPublicSchema).optional(),
 });
 
 const snapshotSchema = snapshotContentSchema.extend({
@@ -103,14 +111,21 @@ export function parseSnapshot(value: unknown): PublicConfigSnapshot {
 }
 
 export function isPublicConfigSnapshotReadEnabled() {
-  return env.PUBLIC_CONFIG_READ_MODE === "r2";
+  return env.PUBLIC_CONFIG_READ_MODE === "r2" || env.PUBLIC_CONFIG_LOCAL_DEMO_ENABLED;
 }
 
 export function isPublicConfigSnapshotWriteEnabled() {
   return env.PUBLIC_CONFIG_SNAPSHOT_WRITE_ENABLED;
 }
 
-async function querySnapshotContent(executor: Pick<typeof db, "select">): Promise<SnapshotContent> {
+export function selectHeaderAdvertisementRevision(
+  state: { publishedRevision: number | null; pendingRevision?: number | null } | undefined,
+  explicitRevision?: number,
+) {
+  return explicitRevision ?? state?.publishedRevision ?? undefined;
+}
+
+async function querySnapshotContent(executor: Pick<typeof db, "select">, headerAdvertisementRevision?: number): Promise<SnapshotContent> {
   // The publisher uses one transaction/client; queries must not run concurrently.
   const campaignRows = await executor.select({
       id: campaigns.id,
@@ -125,7 +140,7 @@ async function querySnapshotContent(executor: Pick<typeof db, "select">): Promis
       startsAt: campaigns.startsAt,
       endsAt: campaigns.endsAt,
     }).from(campaigns)
-      .where(and(isNull(campaigns.archivedAt), ne(campaigns.status, "draft")))
+      .where(and(isNull(campaigns.archivedAt), ne(campaigns.status, "draft"), sql`NOT EXISTS(SELECT 1 FROM sweepstake_profile sp WHERE sp.campaign_id=${campaigns.id})`))
       .orderBy(asc(campaigns.slug));
   const placementRows = await executor.select({
       placementKey: campaignPlacements.placementKey,
@@ -140,6 +155,8 @@ async function querySnapshotContent(executor: Pick<typeof db, "select">): Promis
       objectKey: mediaAssets.objectKey,
       actionType: institutionalBanners.actionType,
       destinationUrl: institutionalBanners.destinationUrl,
+      sweepstakeId:institutionalBanners.sweepstakeId,
+      scrollToEntry:institutionalBanners.scrollToEntry,
       openInNewTab: institutionalBanners.openInNewTab,
       displayOrder: institutionalBanners.displayOrder,
       isPrimary: institutionalBanners.isPrimary,
@@ -156,7 +173,7 @@ async function querySnapshotContent(executor: Pick<typeof db, "select">): Promis
     throw new AppError(503, "MEDIA_PUBLIC_URL_NOT_CONFIGURED", "A URL publica dos banners nao foi configurada.");
   }
 
-  const banners = bannerRows.map((banner) => ({
+  const banners = await resolveSweepstakeBanners(bannerRows.map((banner) => ({
     id: banner.id,
     title: banner.title,
     altText: banner.altText,
@@ -164,11 +181,32 @@ async function querySnapshotContent(executor: Pick<typeof db, "select">): Promis
     imageUrl: `${env.R2_PUBLIC_BASE_URL!.replace(/\/+$/, "")}/${banner.objectKey
       .split("/").map(encodeURIComponent).join("/")}`,
     actionType: banner.actionType,
+    sweepstakeId:banner.sweepstakeId,scrollToEntry:banner.scrollToEntry,
     destinationUrl: banner.destinationUrl,
     openInNewTab: banner.openInNewTab,
     order: banner.displayOrder,
     ...(env.INSTITUTIONAL_PRIMARY_BANNER_ENABLED ? { isPrimary: banner.isPrimary } : {}),
-  }));
+  })));
+
+  let headerAdvertisementPointer: { publishedRevision: number | null } | undefined;
+  if (headerAdvertisementRevision === undefined) {
+    const [state] = await executor.select({ publishedRevision: headerAdvertisementState.publishedRevision })
+      .from(headerAdvertisementState)
+      .where(eq(headerAdvertisementState.id, 1))
+      .limit(1);
+    headerAdvertisementPointer = state;
+  }
+  const selectedHeaderAdvertisementRevision = selectHeaderAdvertisementRevision(headerAdvertisementPointer, headerAdvertisementRevision);
+
+  let headerAdvertisements: HeaderAdvertisementPublic[] | undefined;
+  if (selectedHeaderAdvertisementRevision !== undefined) {
+    const [release] = await executor.select({ items: headerAdvertisementReleases.items })
+      .from(headerAdvertisementReleases)
+      .where(eq(headerAdvertisementReleases.revision, selectedHeaderAdvertisementRevision))
+      .limit(1);
+    if (!release) throw new AppError(503, "HEADER_ADVERTISEMENT_RELEASE_UNAVAILABLE", "O release da faixa superior esta indisponivel.");
+    headerAdvertisements = z.array(headerAdvertisementPublicSchema).parse(release.items);
+  }
 
   return snapshotContentSchema.parse({
     schemaVersion: 1,
@@ -180,10 +218,11 @@ async function querySnapshotContent(executor: Pick<typeof db, "select">): Promis
     })),
     placements: placementRows,
     banners,
+    ...(headerAdvertisements === undefined ? {} : { headerAdvertisements }),
   });
 }
 
-export async function publishPublicConfigSnapshot() {
+export async function publishPublicConfigSnapshot(options: { headerAdvertisementRevision?: number } = {}) {
   if (!isPublicConfigSnapshotWriteEnabled()) {
     return { syncStatus: "disabled" as const, revision: null };
   }
@@ -193,14 +232,17 @@ export async function publishPublicConfigSnapshot() {
       // Serialize publishers across API instances; this runs only after admin mutations.
       sql`select pg_advisory_xact_lock(hashtext(${`radio88-public-config:${env.PUBLIC_CONFIG_NAMESPACE}`}))`,
     );
-    const content = await querySnapshotContent(tx);
+    const content = await querySnapshotContent(tx, options.headerAdvertisementRevision);
     const next = snapshotSchema.parse({
       ...content,
       revision: revisionFor(content),
       generatedAt: new Date().toISOString(),
     });
     const body = Buffer.from(JSON.stringify(next));
-    await getClient().send(
+    if (env.PUBLIC_CONFIG_LOCAL_DEMO_ENABLED) {
+      await writeLocalPublicConfigSnapshot(body);
+    } else {
+      await getClient().send(
       new PutObjectCommand({
         Bucket: env.R2_BUCKET_NAME,
         Key: objectKey(),
@@ -210,7 +252,8 @@ export async function publishPublicConfigSnapshot() {
         CacheControl: "no-store",
       }),
       { abortSignal: AbortSignal.timeout(env.PUBLIC_CONFIG_R2_TIMEOUT_MS) },
-    );
+      );
+    }
     cachedSnapshot = { value: next, expiresAt: Date.now() + CACHE_TTL_MS };
     return next;
   });
@@ -225,12 +268,17 @@ export async function readPublicConfigSnapshot(): Promise<PublicConfigSnapshot> 
   if (cachedSnapshot && cachedSnapshot.expiresAt > Date.now()) return cachedSnapshot.value;
 
   try {
-    const response = await getClient().send(
-      new GetObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: objectKey() }),
-      { abortSignal: AbortSignal.timeout(env.PUBLIC_CONFIG_R2_TIMEOUT_MS) },
-    );
-    if (!response.Body) throw new Error("Snapshot body missing");
-    const text = await response.Body.transformToString();
+    let text: string;
+    if (env.PUBLIC_CONFIG_LOCAL_DEMO_ENABLED) {
+      text = await readLocalPublicConfigSnapshot();
+    } else {
+      const response = await getClient().send(
+        new GetObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: objectKey() }),
+        { abortSignal: AbortSignal.timeout(env.PUBLIC_CONFIG_R2_TIMEOUT_MS) },
+      );
+      if (!response.Body) throw new Error("Snapshot body missing");
+      text = await response.Body.transformToString();
+    }
     if (Buffer.byteLength(text) > 2_000_000) throw new Error("Snapshot exceeds maximum size");
     const snapshot = parseSnapshot(JSON.parse(text));
     cachedSnapshot = { value: snapshot, expiresAt: Date.now() + CACHE_TTL_MS };
@@ -334,3 +382,6 @@ export function getSnapshotBanners(snapshot: PublicConfigSnapshot, placementKey:
 export function resetPublicConfigSnapshotCacheForTests() {
   cachedSnapshot = null;
 }
+
+// Inspectable projection port for isolated integration tests; publication still owns provider IO.
+export function buildSnapshotContent(headerAdvertisementRevision?: number) { return querySnapshotContent(db, headerAdvertisementRevision); }

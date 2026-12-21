@@ -6,7 +6,7 @@ import type { RadioProgram } from "@/types/programming";
 export function usePollPrograms() {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ["polls", "program-options"],
+    queryKey: ["polls", "program-options", user?.id ?? "anonymous"],
     enabled: hasPermission(user, "program.read"),
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

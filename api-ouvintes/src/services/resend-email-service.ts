@@ -1,4 +1,5 @@
 import { env } from "../config/env.js";
+import { canSendTeamPreviewEmail } from '../config/team-preview.js';
 
 export type IdentityEmailKind = "invite" | "password_reset" | "email_verification";
 
@@ -29,6 +30,7 @@ export async function sendIdentityEmail(
   input: IdentityEmailInput,
   fetcher: typeof fetch = fetch,
 ): Promise<EmailDeliveryResult> {
+  if (!canSendTeamPreviewEmail(env.TEAM_PREVIEW_ENABLED, input.to)) return { status: 'not_configured' };
   if (!env.resendConfigured || !env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL || !env.ADMIN_APP_BASE_URL) {
     return { status: "not_configured" };
   }

@@ -1,5 +1,11 @@
 import "dotenv/config";
 import { z } from "zod";
+import { validateLocalPublicConfigDemo } from "../services/public-config-local-demo.js";
+import { validateLocalDemoMediaConfiguration } from "../services/media-storage/local-demo-media-storage.js";
+
+import {resolve,sep} from 'node:path';
+import { parseTrustedProxyCidrs } from './trusted-proxy.js';
+import { validateTeamPreview } from './team-preview.js';
 
 const optionalNonEmptyString = z.preprocess(
   (value) => value === "" ? undefined : value,
@@ -17,6 +23,27 @@ const booleanFromString = z
   .transform((value) => value === "true");
 
 const envSchema = z.object({
+  TEAM_PREVIEW_ENABLED: booleanFromString,
+  ACCOUNT88_ENABLED: booleanFromString,
+  ACCOUNT88_SIGNUP_ENABLED: booleanFromString,
+  ACCOUNT88_LINKING_ENABLED: booleanFromString,
+  ACCOUNT88_IDENTIFIED_POLLS_ENABLED: booleanFromString,
+  MUSIC_REQUESTS_ENABLED: booleanFromString,
+  ACCOUNT88_CLERK_SECRET_KEY: optionalNonEmptyString,
+  ACCOUNT88_CLERK_WEBHOOK_SIGNING_SECRET: optionalNonEmptyString,
+  ACCOUNT88_CLERK_PUBLISHABLE_KEY: optionalNonEmptyString,
+  ACCOUNT88_CLERK_ISSUER: optionalUrl,
+  ACCOUNT88_CLERK_ALLOWED_ORIGINS: optionalNonEmptyString,
+  SWEEPSTAKES_ENABLED: booleanFromString,
+  LISTENER_ACCOUNTS_ENABLED: booleanFromString,
+  LISTENER_PROMOTIONS_ENABLED: booleanFromString,
+  LISTENER_PROMOTION_DRAWS_ENABLED: booleanFromString,
+  LISTENER_PROMOTION_AWARDS_ENABLED: booleanFromString,
+  LISTENER_DIRECTORY_ENABLED: booleanFromString,
+  LISTENER_APP_BASE_URL: optionalUrl,
+  LISTENER_WEB_PROXY_SECRET: optionalNonEmptyString,
+  LISTENER_CPF_ENCRYPTION_KEY: optionalNonEmptyString,
+  LISTENER_CPF_HMAC_KEY: optionalNonEmptyString,
   GOOGLE_CALENDAR_ENABLED: booleanFromString,
   GOOGLE_CALENDAR_AUTO_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86_400).default(0),
   GOOGLE_CALENDAR_CRON_ENABLED: booleanFromString,
@@ -30,6 +57,8 @@ const envSchema = z.object({
   PUBLIC_POLLS_ENABLED: booleanFromString,
   POLLS_PUBLIC_LOCAL_ENABLED: booleanFromString,
   POLLS_PUBLIC_LOCAL_SNAPSHOT_FILE: optionalNonEmptyString,
+  PROGRAMMING_PUBLIC_LOCAL_ENABLED: booleanFromString,
+  PROGRAMMING_PUBLIC_LOCAL_FILE: optionalNonEmptyString,
   PROGRAMMING_ENABLED: booleanFromString,
   PROGRAMMING_PUBLICATION_ENABLED: booleanFromString,
   PROGRAMMING_NAMESPACE: z.string().regex(/^(preview|production|development|test)\/radio-88$/).optional(),
@@ -37,6 +66,7 @@ const envSchema = z.object({
   VERCEL_ENV: z.enum(["development", "preview", "production"]).optional(),
   HOST: z.string().default("0.0.0.0"),
   PORT: z.coerce.number().int().positive().default(3010),
+  TRUSTED_PROXY_CIDRS: z.string().default(''),
   DATABASE_URL: z.string().url(),
   DATABASE_SSL: booleanFromString,
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
@@ -61,6 +91,9 @@ const envSchema = z.object({
   PRIVACY_NOTICE_VERSION: z.string().min(1).default("2026-08-01"),
   PRIVACY_NOTICE_URL: z.string().min(1).default("/privacidade"),
   MEDIA_STORAGE_DRIVER: z.enum(["disabled", "r2"]).default("disabled"),
+  SWEEPSTAKE_LOCAL_MEDIA_ENABLED: booleanFromString,
+  SWEEPSTAKE_LOCAL_MEDIA_ROOT: optionalNonEmptyString,
+  SWEEPSTAKE_LOCAL_MEDIA_PUBLIC_BASE_URL: optionalUrl,
   R2_ACCOUNT_ID: optionalNonEmptyString,
   R2_ACCESS_KEY_ID: optionalNonEmptyString,
   R2_SECRET_ACCESS_KEY: optionalNonEmptyString,
@@ -69,6 +102,7 @@ const envSchema = z.object({
   R2_OBJECT_PREFIX: z.string().default("banners-institucional"),
   INSTITUTIONAL_BANNER_MAX_BYTES: z.coerce.number().int().positive().default(10_485_760),
   INSTITUTIONAL_PRIMARY_BANNER_ENABLED: booleanFromString,
+  PUBLIC_CONFIG_LOCAL_DEMO_ENABLED: booleanFromString,
   PUBLIC_CONFIG_READ_MODE: z.enum(["database", "r2"]).default("database"),
   PUBLIC_CONFIG_SNAPSHOT_WRITE_ENABLED: booleanFromString,
   PUBLIC_CONFIG_NAMESPACE: optionalNonEmptyString,
@@ -93,6 +127,20 @@ if (!result.success) {
   throw new Error("Configuracao de ambiente invalida.");
 }
 
+const trustedProxyCidrs = parseTrustedProxyCidrs(result.data.TRUSTED_PROXY_CIDRS);
+if (process.env.VERCEL_GIT_COMMIT_REF === 'codex/plan031-team-preview' && !result.data.TEAM_PREVIEW_ENABLED) {
+  throw new Error('Team Preview must be explicitly configured before accepting requests.');
+}
+validateTeamPreview({
+  enabled: result.data.TEAM_PREVIEW_ENABLED,
+  environment: result.data.VERCEL_ENV,
+  databaseUrl: result.data.DATABASE_URL,
+  clerkSecret: result.data.ACCOUNT88_CLERK_SECRET_KEY,
+  calendarEnabled: result.data.GOOGLE_CALENDAR_ENABLED,
+  publicBucket: result.data.R2_BUCKET_NAME,
+  privateBucket: result.data.FEED_PRIVATE_BUCKET_NAME,
+});
+
 if (
   result.data.MEDIA_STORAGE_DRIVER === "r2" &&
   (!result.data.R2_ACCOUNT_ID ||
@@ -104,6 +152,28 @@ if (
     "MEDIA_STORAGE_DRIVER=r2 exige Account ID, credenciais R2 e URL publica.",
   );
 }
+
+validateLocalDemoMediaConfiguration({
+  enabled: result.data.SWEEPSTAKE_LOCAL_MEDIA_ENABLED,
+  nodeEnv: result.data.NODE_ENV,
+  databaseUrl: result.data.DATABASE_URL,
+  rootDirectory: result.data.SWEEPSTAKE_LOCAL_MEDIA_ROOT,
+  publicBaseUrl: result.data.SWEEPSTAKE_LOCAL_MEDIA_PUBLIC_BASE_URL,
+});
+
+validateLocalPublicConfigDemo({
+  enabled: result.data.PUBLIC_CONFIG_LOCAL_DEMO_ENABLED,
+  nodeEnv: result.data.NODE_ENV,
+  vercelEnv: result.data.VERCEL_ENV,
+  databaseUrl: result.data.DATABASE_URL,
+  namespace: result.data.PUBLIC_CONFIG_NAMESPACE,
+  readMode: result.data.PUBLIC_CONFIG_READ_MODE,
+  writeEnabled: result.data.PUBLIC_CONFIG_SNAPSHOT_WRITE_ENABLED,
+  mediaDriver: result.data.MEDIA_STORAGE_DRIVER,
+  feedEnabled: result.data.FEED_ENABLED,
+  r2Configured: Boolean(result.data.R2_ACCOUNT_ID || result.data.R2_ACCESS_KEY_ID ||
+    result.data.R2_SECRET_ACCESS_KEY || result.data.R2_PUBLIC_BASE_URL),
+});
 
 const publicConfigEnabled =
   result.data.PUBLIC_CONFIG_READ_MODE === "r2" ||
@@ -133,13 +203,13 @@ if (publicConfigEnabled) {
     throw new Error("O namespace de producao exige VERCEL_ENV=production.");
   }
 
-  if (
+  if (!result.data.PUBLIC_CONFIG_LOCAL_DEMO_ENABLED && (
     !result.data.R2_ACCOUNT_ID ||
     !result.data.R2_ACCESS_KEY_ID ||
     !result.data.R2_SECRET_ACCESS_KEY ||
     !result.data.R2_BUCKET_NAME ||
     !result.data.R2_PUBLIC_BASE_URL
-  ) {
+  )) {
     throw new Error(
       "A leitura/publicacao da configuracao publica exige credenciais R2 e URL publica.",
     );
@@ -226,19 +296,100 @@ if (
   throw new Error("Resend exige RESEND_API_KEY, RESEND_FROM_EMAIL e ADMIN_APP_BASE_URL juntos.");
 }
 
+const account88FeatureFlags = [
+  result.data.ACCOUNT88_SIGNUP_ENABLED,
+  result.data.ACCOUNT88_LINKING_ENABLED,
+  result.data.ACCOUNT88_IDENTIFIED_POLLS_ENABLED,
+  result.data.MUSIC_REQUESTS_ENABLED,
+];
+if (account88FeatureFlags.some(Boolean) && !result.data.ACCOUNT88_ENABLED) {
+  throw new Error('Account88 signup, linking, identified polls and music requests require ACCOUNT88_ENABLED.');
+}
+
+let account88ClerkAllowedOrigins: string[] = [];
+if (result.data.ACCOUNT88_ENABLED) {
+  const issuerValue = result.data.ACCOUNT88_CLERK_ISSUER;
+  const originValue = result.data.ACCOUNT88_CLERK_ALLOWED_ORIGINS;
+  if (!result.data.ACCOUNT88_CLERK_SECRET_KEY || !result.data.ACCOUNT88_CLERK_PUBLISHABLE_KEY ||
+      !issuerValue || !originValue) {
+    throw new Error('ACCOUNT88_ENABLED requires Clerk server configuration and an origin allowlist.');
+  }
+
+  const issuerUrl = new URL(issuerValue);
+  if (issuerValue !== issuerUrl.origin || issuerUrl.protocol !== 'https:' || issuerUrl.username || issuerUrl.password ||
+      issuerUrl.search || issuerUrl.hash || issuerUrl.pathname !== '/') {
+    throw new Error('ACCOUNT88_CLERK_ISSUER must be an HTTPS issuer origin.');
+  }
+
+  const configuredOrigins = originValue.split(',').map((origin) => origin.trim());
+  if (configuredOrigins.some((origin) => !origin)) {
+    throw new Error('ACCOUNT88_CLERK_ALLOWED_ORIGINS must contain only explicit origins.');
+  }
+  for (const configuredOrigin of configuredOrigins) {
+    let parsed: URL;
+    try {
+      parsed = new URL(configuredOrigin);
+    } catch {
+      throw new Error('ACCOUNT88_CLERK_ALLOWED_ORIGINS must contain only valid origins.');
+    }
+    const localHttpOrigin = parsed.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+    if ((parsed.protocol !== 'https:' && !localHttpOrigin) || parsed.username || parsed.password ||
+        parsed.search || parsed.hash || parsed.pathname !== '/' ||
+        (localHttpOrigin && (result.data.NODE_ENV === 'production' || result.data.VERCEL_ENV))) {
+      throw new Error('Account88 origins must be HTTPS, except loopback origins in a non-hosted environment.');
+    }
+    account88ClerkAllowedOrigins.push(parsed.origin);
+  }
+  account88ClerkAllowedOrigins = [...new Set(account88ClerkAllowedOrigins)];
+  if (account88ClerkAllowedOrigins.length === 0 || configuredOrigins.length !== account88ClerkAllowedOrigins.length) {
+    throw new Error('ACCOUNT88_CLERK_ALLOWED_ORIGINS must be non-empty and unique.');
+  }
+}
+
+if (result.data.LISTENER_PROMOTIONS_ENABLED && !result.data.LISTENER_ACCOUNTS_ENABLED) {
+  throw new Error('Listener promotions require listener accounts.');
+}
+
+if (result.data.LISTENER_ACCOUNTS_ENABLED) {
+  const { LISTENER_APP_BASE_URL: base, LISTENER_CPF_ENCRYPTION_KEY: enc, LISTENER_CPF_HMAC_KEY: mac } = result.data;
+  if (!result.data.LISTENER_WEB_PROXY_SECRET || result.data.LISTENER_WEB_PROXY_SECRET.length < 32 || !base || !enc || !mac || !/^[a-f0-9]{64}$/i.test(enc) || !/^[a-f0-9]{64}$/i.test(mac) || enc === mac || !result.data.RESEND_API_KEY || !result.data.RESEND_FROM_EMAIL) {
+    throw new Error('Listener accounts require Resend, app URL and two distinct 32-byte hex keys.');
+  }
+  const url = new URL(base);
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && !result.data.VERCEL_ENV && ['localhost','127.0.0.1'].includes(url.hostname))) || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    throw new Error('Listener app URL must be an HTTPS origin (HTTP loopback only for local testing).');
+  }
+}
+
 if (result.data.POLLS_PUBLIC_LOCAL_ENABLED && (!result.data.POLLS_ENABLED || result.data.NODE_ENV === 'production' || result.data.VERCEL_ENV || !['localhost','127.0.0.1','[::1]','db','postgres','host.docker.internal'].includes(new URL(result.data.DATABASE_URL).hostname))) {
   throw new Error('POLLS_PUBLIC_LOCAL_ENABLED exige POLLS_ENABLED, runtime local sem Vercel e banco local.');
+}
+
+if (result.data.PROGRAMMING_PUBLIC_LOCAL_ENABLED) {
+  const databaseHost = new URL(result.data.DATABASE_URL).hostname;
+  const localDatabase = ['localhost', '127.0.0.1', '[::1]', 'db', 'postgres', 'host.docker.internal'].includes(databaseHost);
+  const file = result.data.PROGRAMMING_PUBLIC_LOCAL_FILE;
+  const localSnapshotRoot = '/var/lib/radio88/local-snapshots';
+  const resolvedFile = file ? resolve(file) : '';
+  const confinedFile = Boolean(file && file === resolvedFile && resolvedFile.startsWith(`${localSnapshotRoot}${sep}`));
+  if (result.data.NODE_ENV !== 'development' || result.data.VERCEL_ENV || !localDatabase ||
+      !result.data.PROGRAMMING_ENABLED || !confinedFile) {
+    throw new Error('PROGRAMMING_PUBLIC_LOCAL_ENABLED exige Docker local, programacao habilitada e arquivo em /var/lib/radio88/local-snapshots/.');
+  }
 }
 
 export const env = {
   ...result.data,
   PUBLIC_CONFIG_NAMESPACE: result.data.PUBLIC_CONFIG_NAMESPACE ?? "",
   FEED_NAMESPACE: result.data.FEED_NAMESPACE ?? "",
+  account88ClerkAllowedOrigins,
   resendConfigured,
   DEVICE_TOKEN_SECRET: result.data.DEVICE_TOKEN_SECRET ?? result.data.JWT_SECRET,
   corsAllowedOrigins: result.data.CORS_ALLOWED_ORIGINS.split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
+  trustedProxyCidrs,
 };
 
 export type AppEnv = typeof env;

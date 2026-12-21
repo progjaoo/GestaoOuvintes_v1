@@ -29,6 +29,18 @@ const content = {
     placementKey: "home_hero", imageUrl: "https://media.example.test/festa.webp", actionType: "none",
     destinationUrl: null, openInNewTab: false, order: 2, isPrimary: true,
   }],
+  headerAdvertisements: [{
+    id: "81df7be5-7108-4876-8767-c49a245c283a",
+    order: 1,
+    startsAt: new Date(Date.now() - 60_000).toISOString(),
+    endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+    contentType: "text",
+    desktopText: "Aviso da programação",
+    mobileText: null,
+    backgroundToken: "radio-yellow",
+    foregroundToken: "neutral-dark",
+    fontToken: "body",
+  }],
 };
 const revision = createHash("sha256").update(JSON.stringify(content)).digest("hex");
 const serializedSnapshot = JSON.stringify({
@@ -117,6 +129,25 @@ describe("public config R2 routes", () => {
       experience: "campaign_unavailable",
     });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("serve header advertisements with a bounded cache, ETag, and a sanitized public projection", async () => {
+    const response = await app.inject({ method: "GET", url: "/api/public/header-advertisements" });
+    const body = response.json();
+
+    expect(response.statusCode).toBe(200);
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]).toMatchObject({ id: "81df7be5-7108-4876-8767-c49a245c283a", contentType: "text" });
+    expect(body.items[0]).not.toHaveProperty("title");
+    expect(body.items[0]).not.toHaveProperty("objectKey");
+    expect(body.items[0]).not.toHaveProperty("href");
+    expect(body.serverNow).toEqual(expect.any(String));
+    expect(body.nextRevalidateAt).toEqual(expect.any(String));
+    expect(response.headers.etag).toEqual(expect.any(String));
+    expect(response.headers["cache-control"]).toMatch(/s-maxage=(?:[0-9]|[1-5][0-9]|60)(?:$|,)/);
+
+    const cached = await app.inject({ method: "GET", url: "/api/public/header-advertisements", headers: { "if-none-match": response.headers.etag! } });
+    expect(cached.statusCode).toBe(304);
   });
 
   it("falha fechado quando o snapshot não pode ser lido", async () => {

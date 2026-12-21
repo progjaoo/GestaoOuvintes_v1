@@ -28,8 +28,9 @@ export POLLS_PUBLIC_LOCAL_SNAPSHOT_FILE="$snapshot_dir/polls.json"
 export DEVICE_TOKEN_SECRET=synthetic-device-token-secret-at-least-32-characters
 unset VERCEL_ENV
 export POLLS_ENABLED=true PROGRAMMING_ENABLED=false PROGRAMMING_PUBLICATION_ENABLED=false
+export LISTENER_PROMOTION_AWARDS_ENABLED=true
 export MEDIA_STORAGE_DRIVER=disabled PUBLIC_CONFIG_READ_MODE=database FEED_ENABLED=false FEED_PUBLICATION_ENABLED=false
 unset R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_PUBLIC_BASE_URL
 npm run db:migrate
 npm run db:migrate
-RUN_PUBLIC_POLL_TESTS=true npm test -- --configLoader runner tests/unit/public-poll.test.ts tests/unit/public-poll-runtime.test.ts tests/integration/public-poll.test.ts
+RUN_PUBLIC_POLL_TESTS=true RUN_RECEPTION_TESTS=true npm test -- --configLoader runner tests/unit/public-poll.test.ts tests/unit/public-poll-runtime.test.ts tests/integration/public-poll.test.ts tests/integration/reception.test.ts

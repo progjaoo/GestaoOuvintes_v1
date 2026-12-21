@@ -54,7 +54,7 @@ describe("CampaignFormDialog", () => {
     });
   });
 
-  it("permite criar uma campanha do tipo sorteio", async () => {
+  it("bloqueia novo sorteio no editor legado", async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
 
     render(
@@ -75,8 +75,8 @@ describe("CampaignFormDialog", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /salvar campanha/i }));
 
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(onSubmit.mock.calls[0][0]).toMatchObject({ type: "sweepstake" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText(/Novos sorteios devem ser criados no módulo Sorteios/)).toBeVisible();
   });
 
   it("nao publica automaticamente quando a campanha permanece em rascunho", async () => {

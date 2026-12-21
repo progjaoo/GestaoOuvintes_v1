@@ -22,6 +22,10 @@ import {
   verifyAdminPassword,
 } from "../services/auth-service.js";
 import { consumeIdentityToken, requestAdminEmailVerification, requestPasswordReset } from "../services/admin-identity-service.js";
+import { createRequestBudgetEnforcer } from "../services/security/request-budget.js";
+import { recordSecurityEvent } from '../services/security/audit-event.js';
+
+const requestBudget = createRequestBudgetEnforcer();
 
 async function createAuthenticatedSession(adminUserId: string) {
   const session = await createAdminSession(adminUserId, jwtExpiresAt(env.JWT_EXPIRES_IN));
@@ -65,6 +69,10 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
     { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } },
     async (request, reply) => {
       const input = passwordResetRequestSchema.parse(request.body);
+      const normalizedEmail=input.email.trim().toLowerCase();
+      const budget={bucket:'admin.password-recovery',ipKey:request.ip,ip:{limit:10,windowSeconds:900}};
+      await requestBudget.enforcePrincipal({bucket:budget.bucket,principal:{key:normalizedEmail,limit:3,windowSeconds:900}});
+      await requestBudget.enforceIp(budget);
       await requestPasswordReset(input.email);
       return reply.code(202).send({ message: "Se o e-mail estiver associado a uma conta, enviaremos as instrucoes de recuperacao." });
     },
@@ -75,6 +83,9 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
     { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
     async (request, reply) => {
       const input = identityTokenConsumeSchema.parse(request.body);
+      const budget={bucket:'admin.identity-consume',ipKey:request.ip,ip:{limit:10,windowSeconds:60}};
+      await requestBudget.enforcePrincipal({bucket:budget.bucket,principal:{key:input.token,limit:10,windowSeconds:60}});
+      await requestBudget.enforceIp(budget);
       await consumeIdentityToken(input.token, input.password);
       return reply.code(204).send();
     },
@@ -103,8 +114,16 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
     },
     async (request) => {
       const input = loginSchema.parse(request.body);
+      const identifier=input.identifier.trim().toLocaleLowerCase('pt-BR');
+      const budget={bucket:'admin.login',ipKey:request.ip,ip:{limit:env.LOGIN_RATE_LIMIT_PER_MINUTE,windowSeconds:60}};
+      await requestBudget.enforcePrincipal({bucket:budget.bucket,principal:{key:identifier,limit:8,windowSeconds:900}});
+      await requestBudget.enforceIp(budget);
       const user = await authenticateAdmin(input.identifier, input.password);
       const { session, authorization } = await createAuthenticatedSession(user.id);
+      recordSecurityEvent(request.log, {
+        type: 'auth.login', actorId: user.id, resourceType: 'admin_session', resourceId: session.id,
+        outcome: 'success', requestId: request.id,
+      });
       const accessToken = app.jwt.sign(
         {
           sub: user.id,
@@ -170,6 +189,10 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       if (request.authz) {
         await revokeAdminSession(request.authz.sessionId, request.authz.adminUserId);
+        recordSecurityEvent(request.log, {
+          type: 'auth.logout', actorId: request.authz.adminUserId, resourceType: 'admin_session',
+          resourceId: request.authz.sessionId, outcome: 'success', requestId: request.id,
+        });
       }
       return reply.code(204).send();
     },

@@ -71,7 +71,7 @@ suite('Google Calendar sync - disposable PostgreSQL only', () => {
       SELECT 'radio-88',$1,'historical-'||n,'invalid',repeat('0',64),'INVALID_POLL',now()-interval '2 days'
       FROM generate_series(1,501) n`,[source.id]);
     const result = await sync.sync(ctx,source.id);
-    expect(result).toMatchObject({ scanned:4,changed:4,pending:2,canceled:0,skippedPast:0,parserRevisionRescan:true,
+    expect(result).toMatchObject({ status:'completed',scanned:4,changed:4,pending:2,canceled:0,skippedPast:0,parserRevisionRescan:true,
       publication:{scheduled:2,alreadyLinked:0,canceled:0,needsReview:498,failed:0},reviewRequired:true,readOnly:true });
     await db.query("DELETE FROM radio_calendar_event_stage WHERE source_id=$1 AND event_id LIKE 'historical-%'",[source.id]);
     const staged = await store.list(ctx,source.id);
@@ -86,17 +86,48 @@ suite('Google Calendar sync - disposable PostgreSQL only', () => {
     expect(links.rowCount).toBe(2);
     expect((await db.query("SELECT count(*) FROM radio_poll WHERE state='scheduled' AND program_id=ANY($1::uuid[])",[[programId,secondProgram]])).rows[0].count).toBe('2');
     expect(staged.items.find(item=>item.eventId==='poll-event')).toMatchObject({linkedPollState:'scheduled'});
+    const calendarProjection=await store.calendar(ctx,calendarId,{from:'2030-11-19',to:'2030-11-20',limit:200});
+    const projectedPoll=calendarProjection.items.find(item=>item.title==='Pergunta de teste?');
+    expect(projectedPoll).toMatchObject({startDate:'2030-11-19',endDate:'2030-11-20',allDay:true,startsAt:null,endsAt:null,divergence:false});
+    expect(new Date(String(projectedPoll?.pollStartsAt)).toISOString()).toBe('2030-11-19T12:30:00.000Z');
 
+    // Calendar program filters follow the source event mapping, not stale linked-poll metadata.
+    await db.query('UPDATE radio_calendar_event_stage SET event_program_id=$3 WHERE source_id=$1 AND event_id=$2', [source.id,'poll-event',secondProgram]);
+    const bySourceProgram=await store.calendar(ctx,calendarId,{from:'2030-11-19',to:'2030-11-20',limit:200,programId:secondProgram});
+    expect(bySourceProgram.items.some(item=>item.title==='Pergunta de teste?')).toBe(true);
+    const byLinkedProgram=await store.calendar(ctx,calendarId,{from:'2030-11-19',to:'2030-11-20',limit:200,programId});
+    expect(byLinkedProgram.items.some(item=>item.title==='Pergunta de teste?')).toBe(false);
+    await db.query('UPDATE radio_calendar_event_stage SET event_program_id=$3 WHERE source_id=$1 AND event_id=$2', [source.id,'poll-event',programId]);
+
+    const beforeExpired = (await db.query('SELECT last_successful_read_at FROM radio_calendar_source WHERE id=$1',[source.id])).rows[0].last_successful_read_at;
     const expired = await sync.sync(ctx,source.id);
-    expect(expired).toMatchObject({ scanned:0,fullSyncRequired:true,readOnly:true });
+    expect(expired).toMatchObject({ status:'resync_required',scanned:0,fullSyncRequired:true,readOnly:true });
     expect((await db.query('SELECT sync_token FROM radio_calendar_source WHERE id=$1',[source.id])).rows[0].sync_token).toBeNull();
+    expect((await db.query('SELECT last_successful_read_at,sync_health_state,last_error_code FROM radio_calendar_source WHERE id=$1',[source.id])).rows[0])
+      .toMatchObject({last_successful_read_at:beforeExpired,sync_health_state:'resync_required',last_error_code:'CALENDAR_SYNC_TOKEN_EXPIRED'});
+    expect((await db.query("SELECT state FROM radio_calendar_sync_run WHERE source_id=$1 ORDER BY started_at DESC LIMIT 1",[source.id])).rows[0].state)
+      .toBe('resync_required');
     expect((await db.query('SELECT count(*)::int AS n FROM radio_calendar_event_stage WHERE source_id=$1',[source.id])).rows[0].n).toBe(4);
     expect(fetcher.mock.calls.slice(1).map(([,init])=>init?.method)).toEqual(['GET','GET','GET']);
 
     pages.push(new Response(JSON.stringify({items:[],nextSyncToken:'cursor-after-reset'}),{status:200}));
     const repeated=await sync.sync(ctx,source.id);
-    expect(repeated).toMatchObject({parserRevisionRescan:false,publication:{scheduled:0,alreadyLinked:2,failed:0}});
+    expect(repeated).toMatchObject({status:'completed',parserRevisionRescan:false,publication:{scheduled:0,alreadyLinked:2,failed:0}});
     expect((await db.query('SELECT count(*) FROM radio_calendar_poll_link WHERE source_id=$1',[source.id])).rows[0].count).toBe('2');
+
+    const originalLinkedPoll=links.rows.find(row=>row.event_id==='program-override-event').poll_id;
+    pages.push(new Response(JSON.stringify({items:[{
+      id:'program-override-event',status:'confirmed',summary:'Pergunta atualizada do programa?',
+      description:'[CONFIG ENQUETE 88]\nPROGRAMA: Fixture Evening\nTIPO: Somente voto\nALTERNATIVAS:\n- Sim\n- Nao\n[/CONFIG ENQUETE 88]',
+      start:{date:'2030-11-26'},end:{date:'2030-11-27'},
+    }],nextSyncToken:'after-safe-reschedule'}),{status:200}));
+    const rescheduled=await sync.sync(ctx,source.id);
+    expect(rescheduled).toMatchObject({status:'completed',publication:{scheduled:1,failed:0}});
+    const afterReschedule=(await db.query('SELECT id,question,starts_at,state FROM radio_poll WHERE id=$1',[originalLinkedPoll])).rows[0];
+    expect(afterReschedule).toMatchObject({id:originalLinkedPoll,question:'Pergunta atualizada do programa?',state:'scheduled'});
+    expect(afterReschedule.starts_at.toISOString()).toBe('2030-11-26T16:00:00.000Z');
+    expect((await db.query("SELECT count(*) FROM radio_calendar_poll_link WHERE source_id=$1 AND event_id='program-override-event'",[source.id])).rows[0].count)
+      .toBe('1');
 
     // Google edits must not reopen a manually withdrawn poll or create a clone.
     const linkedPoll=links.rows.find(row=>row.event_id==='poll-event').poll_id;

@@ -1,0 +1,17 @@
+{
+  "plan": "031",
+  "branch": "codex/plan031-team-preview",
+  "sourceHead": "cd8f52a",
+  "source": "current local working tree snapshot, selected application sources",
+  "api": "single Fastify API including Account88",
+  "neonProject": "lucky-king-59752997",
+  "neonBranch": "br-young-sound-bdeytcgo",
+  "database": "radio88_team_preview",
+  "migrations": 43,
+  "designer": "otiagolac@gmail.com",
+  "designerAccess": "consultation only; provisioning pending",
+  "productionChanges": false,
+  "workers": {"email": "bounded authenticated POST; scheduling pending", "retention": "bounded authenticated GET, 90 days; scheduling pending", "permanentPolling": false},
+  "calendar": "disabled; no official Calendar credentials",
+  "feedPublication": "disabled until Preview-only deployment hook exists"
+}

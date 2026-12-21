@@ -10,9 +10,11 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { api, UNAUTHORIZED_EVENT } from "@/services/api";
 import {
+  ADMIN_SESSION_ENDED_STORAGE_KEY,
   clearSession,
   getSession,
   setSession,
+  signalSessionEnded,
   type AdminSession,
 } from "@/services/session";
 import type { AdminUser, BootstrapAdminInput } from "@/types/api";
@@ -34,16 +36,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [session, setCurrentSession] = useState<AdminSession | null>(initialSession);
   const [isRestoring, setIsRestoring] = useState(Boolean(initialSession));
 
-  const endSession = useCallback(() => {
+  const endSession = useCallback((broadcast = true) => {
     clearSession();
     setCurrentSession(null);
     queryClient.clear();
+    if (broadcast) signalSessionEnded();
   }, [queryClient]);
 
   useEffect(() => {
     const onUnauthorized = () => endSession();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === ADMIN_SESSION_ENDED_STORAGE_KEY && event.newValue !== null) {
+        endSession(false);
+      }
+    };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [endSession]);
 
   useEffect(() => {

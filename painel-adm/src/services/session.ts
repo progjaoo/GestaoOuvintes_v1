@@ -1,6 +1,8 @@
 import type { AdminUser } from "@/types/api";
 
 const SESSION_KEY = "radio88_cadastros_admin_session";
+export const ADMIN_SESSION_ENDED_STORAGE_KEY = "radio88-admin-session-ended";
+let sessionEndSignal = 0;
 
 export interface AdminSession {
   accessToken: string;
@@ -36,6 +38,16 @@ export function setSession(session: AdminSession): void {
 export function clearSession(): void {
   memorySession = null;
   sessionStorage.removeItem(SESSION_KEY);
+}
+
+export function signalSessionEnded(): void {
+  if (typeof window === "undefined") return;
+  try {
+    // Storage events notify sibling tabs; the marker contains no session data.
+    window.localStorage.setItem(ADMIN_SESSION_ENDED_STORAGE_KEY, `${Date.now()}-${++sessionEndSignal}`);
+  } catch {
+    // The server still rejects a revoked session if browser storage is unavailable.
+  }
 }
 
 export function getAccessToken(): string | null {

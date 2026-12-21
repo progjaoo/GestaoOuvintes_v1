@@ -1,0 +1,47 @@
+.music-desk { --music-radius: 12px; }
+.music-desk-context { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 0; border-block:1px solid hsl(var(--border)); }
+.music-desk-context>span { display:flex; align-items:center; gap:8px; font-weight:600; }
+.music-desk-context p,.music-desk-results { font-size:13px; color:hsl(var(--muted-foreground)); }
+.music-desk-results { display:flex; justify-content:space-between; gap:16px; }
+.music-desk-results strong { color:hsl(var(--foreground)); font-variant-numeric:tabular-nums; }
+.music-desk-workspace { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(320px,.9fr); gap:28px; align-items:start; }
+.music-desk-queue { min-width:0; border:1px solid hsl(var(--border)); border-radius:var(--music-radius); overflow:hidden; background:hsl(var(--card)); }
+.music-desk-queue>nav { padding:16px; }
+.music-desk-list-header { display:grid; grid-template-columns:minmax(0,1fr) 98px 94px; gap:12px; padding:10px 14px 10px 48px; background:hsl(var(--muted)/.4); border-bottom:1px solid hsl(var(--border)); font-size:11px; font-weight:600; color:hsl(var(--muted-foreground)); }
+.music-desk-list-body { max-height: min(65vh, 720px); overflow-y:auto; scrollbar-gutter:stable; }
+.music-desk-row { display:grid; grid-template-columns:40px minmax(0,1fr); padding:0 12px 0 0; border-bottom:1px solid hsl(var(--border)); transition:background-color 140ms ease; }
+.music-desk-row:last-child { border-bottom:0; }
+.music-desk-row:hover { background:hsl(var(--muted)/.4); }
+.music-desk-row.is-active { background:hsl(var(--primary)/.06); box-shadow:inset 3px 0 hsl(var(--primary)); }
+.music-desk-check { display:flex; align-items:center; justify-content:center; min-height:48px; cursor:pointer; }
+.music-desk-check input { width:17px; height:17px; accent-color:hsl(var(--primary)); cursor:pointer; }
+.music-desk-open { display:grid; grid-template-columns:minmax(0,1fr) 98px 94px; align-items:center; gap:12px; width:100%; min-width:0; text-align:left; padding:10px 0; border-radius:4px; }
+.music-desk-open:focus-visible { outline:3px solid hsl(var(--ring)); outline-offset:-3px; }
+.music-desk-row-main { display:grid; min-width:0; gap:2px; }
+.music-desk-song { font-size:14px; line-height:1.4; font-weight:600; }
+.music-desk-song,.music-desk-artist,.music-desk-listener { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.music-desk-artist { font-size:12px; color:hsl(var(--muted-foreground)); }
+.music-desk-listener { font-size:11px; color:hsl(var(--muted-foreground)); }
+.music-desk-open>.music-status { justify-self:start; }
+.music-desk-row-date { display:grid; gap:5px; font-size:11px; color:hsl(var(--muted-foreground)); font-variant-numeric:tabular-nums; }
+.music-desk-row-date>span { font-size:10px; }
+.music-desk .music-status { font-size:11px; font-weight:500; background:hsl(var(--background)); }
+.music-desk .music-status-received { color:hsl(var(--primary)); border-color:hsl(var(--primary)/.25); }
+.music-desk .music-status-reviewing { background:hsl(var(--primary)/.08); color:hsl(var(--primary)); border-color:transparent; }
+.music-desk-detail { position:sticky; top:24px; min-width:0; padding:26px; background:hsl(var(--card)); border:1px solid hsl(var(--border)); border-radius:var(--music-radius); scroll-margin-top:90px; }
+.music-desk-empty-detail { min-height:360px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:14px; color:hsl(var(--muted-foreground)); }
+.music-desk-empty-detail h2 { font-family:'General Sans',sans-serif; font-size:20px; font-weight:600; color:hsl(var(--foreground)); }
+.music-desk-empty-detail p { max-width:28ch; font-size:14px; line-height:1.65; }
+.music-desk-detail-label { display:block; font-size:13px; margin-bottom:24px; color:hsl(var(--muted-foreground)); }
+.music-desk-detail-title { font-family:'General Sans',sans-serif; font-size:clamp(23px,2.2vw,30px); font-weight:600; line-height:1.2; margin:8px 0; overflow-wrap:anywhere; }
+.music-desk-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 16px; padding-block:22px; border-block:1px solid hsl(var(--border)); font-size:13px; }
+.music-desk-facts dt { color:hsl(var(--muted-foreground)); margin-bottom:4px; }
+.music-desk-facts dd { overflow-wrap:anywhere; }
+.music-desk-message { white-space:pre-wrap; overflow-wrap:anywhere; margin-top:12px; border-left:3px solid hsl(var(--primary)/.35); padding:4px 0 4px 16px; font-size:15px; line-height:1.7; }
+.music-desk-footnote { padding-top:16px; border-top:1px solid hsl(var(--border)); font-size:12px; line-height:1.6; color:hsl(var(--muted-foreground)); }
+@media(max-width:1023px) { .music-desk-workspace { grid-template-columns:1fr; } .music-desk-detail { position:static; } .music-desk-empty-detail { min-height:180px; } }
+@media(max-width:640px) { .music-desk-context { align-items:flex-start; flex-direction:column; gap:6px; } .music-desk-results { font-size:12px; } .music-desk-row { grid-template-columns:44px minmax(0,1fr); padding-right:12px; } .music-desk-detail { padding:20px; } .music-desk-row-meta { flex-wrap:wrap; gap:6px; } .music-desk-policy summary { flex-wrap:wrap; } .music-desk-policy summary>span:last-child { width:100%; margin-left:26px; } .music-desk input:not([type=checkbox]),.music-desk textarea { font-size:16px; min-height:44px; } .music-desk button { min-height:44px; } }
+@media(prefers-reduced-motion:reduce) { .music-desk-row { transition:none; } }
+
+.music-policy-dialog { width:calc(100% - 32px); max-width:480px; max-height:calc(100dvh - 40px); overflow-y:auto; border-radius:12px; }
+@media(max-width:640px) { .music-desk-list-header { display:none; } .music-desk-row { grid-template-columns:44px minmax(0,1fr); padding:0 12px 0 0; } .music-desk-open { grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:10px 0; } .music-desk-row-main { grid-row:1 / 3; } .music-desk-row-date { grid-column:2; font-size:10px; } .music-desk-row-date>span { display:none; } .music-desk-list-body { max-height:55dvh; } .music-policy-dialog input { min-height:44px; font-size:16px; } }

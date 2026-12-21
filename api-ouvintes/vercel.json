@@ -12,10 +12,16 @@
       "destination": "/api/index"
     }
   ],
-  "crons": [
+  "crons": [],
+  "headers": [
     {
-      "path": "/api/cron/calendar-polls",
-      "schedule": "*/5 * * * *"
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
     }
   ]
 }

@@ -6,12 +6,13 @@ export type PublicConfigSyncStatus = "published" | "pending" | "disabled";
 export async function syncPublicConfigAfterMutation(
   request: FastifyRequest,
   reply: FastifyReply,
+  options: { headerAdvertisementRevision?: number } = {},
 ) {
   let status: PublicConfigSyncStatus = "disabled";
   let revision: string | null = null;
 
   try {
-    const result = await publishPublicConfigSnapshot();
+    const result = await publishPublicConfigSnapshot(options);
     status = result.syncStatus;
     revision = result.revision;
   } catch (error) {

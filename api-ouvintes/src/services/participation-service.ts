@@ -60,11 +60,20 @@ function dto(p: ParticipationRow) {
   };
 }
 export async function listParticipations(ctx: AuthorizationContext, filter: ParticipationFilters) {
-  const result = await pool.query<ParticipationRow>(`${selectParticipation}
-    WHERE p.radio_key=$1 AND ${readable}
+  const scope = `p.radio_key=$1 AND ${readable}
       AND ($6::uuid IS NULL OR p.program_id=$6) AND ($7::uuid IS NULL OR p.poll_id=$7)
-      AND ($8::text IS NULL OR p.state=$8) AND ($9::uuid IS NULL OR p.id>$9)
-    ORDER BY p.id LIMIT 101`, [...identityArgs(ctx), 'participation.read',
+      AND ($8::text IS NULL OR p.state=$8)`;
+  // UUID-only traversal is the legacy contract. Explicit time ordering resolves its
+  // anchor inside exactly the same SQL authorization and program/poll/state filters.
+  const newest = filter.order === 'newest';
+  const sql = filter.order ? `WITH anchor AS (
+      SELECT p.created_at,p.id FROM radio_program_participation p WHERE ${scope} AND p.id=$9::uuid
+    ) ${selectParticipation} WHERE ${scope}
+      AND ($9::uuid IS NULL OR (p.created_at,p.id) ${newest ? '<' : '>'} (SELECT created_at,id FROM anchor))
+      ORDER BY p.created_at ${newest ? 'DESC' : 'ASC'},p.id ${newest ? 'DESC' : 'ASC'} LIMIT 101`
+    : `${selectParticipation} WHERE ${scope} AND ($9::uuid IS NULL OR p.id>$9)
+      ORDER BY p.id LIMIT 101`;
+  const result = await pool.query<ParticipationRow>(sql, [...identityArgs(ctx), 'participation.read',
     filter.programId ?? null, filter.pollId ?? null, filter.state ?? null, filter.after ?? null]);
   return {items: result.rows.slice(0, 100).map(dto), nextCursor: result.rows.length > 100 ? result.rows[99]!.id : null};
 }

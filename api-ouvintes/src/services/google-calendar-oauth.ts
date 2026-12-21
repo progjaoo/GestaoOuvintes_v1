@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
 import type { AuthorizationContext } from './authorization-service.js';
+import { deriveCalendarHealth } from './calendar-sync-health.js';
 
 const RADIO = 'radio-88';
 export const GOOGLE_CALENDAR_READ_SCOPE = 'https://www.googleapis.com/auth/calendar.events.readonly';
@@ -140,9 +141,24 @@ export function createGoogleCalendarOAuth(db: Pool, config: CalendarOAuthConfig,
     async status(ctx: AuthorizationContext) {
       return transaction(async client => {
         await assertLiveGrant(client,ctx);
-        const result = await client.query('SELECT granted_scopes,connected_at,updated_at FROM radio_calendar_oauth_connection WHERE radio_key=$1',[RADIO]);
-        return result.rowCount ? {connected:true,readOnly:true,scopes:result.rows[0].granted_scopes as string[],connectedAt:result.rows[0].connected_at as Date}
-          : {connected:false,readOnly:true,scopes:[],connectedAt:null};
+        const [result, source] = await Promise.all([
+          client.query('SELECT granted_scopes,connected_at FROM radio_calendar_oauth_connection WHERE radio_key=$1',[RADIO]),
+          client.query(`SELECT last_attempt_at AS "lastAttemptAt",last_successful_read_at AS "lastSuccessfulReadAt",
+              last_applied_at AS "lastAppliedAt",last_error_code AS "lastErrorCode",sync_health_state AS "syncHealthState",
+              lease_until AS "leaseUntil" FROM radio_calendar_source WHERE radio_key=$1 ORDER BY created_at DESC LIMIT 1`,[RADIO]),
+        ]);
+        const connected = Boolean(result.rowCount);
+        const health = deriveCalendarHealth({
+          connected,
+          syncState:(source.rows[0]?.syncHealthState??'never') as 'never'|'running'|'completed'|'partial'|'failed'|'resync_required',
+          lastAttemptAt:source.rows[0]?.lastAttemptAt??null,
+          lastSuccessfulReadAt:source.rows[0]?.lastSuccessfulReadAt??null,
+          lastAppliedAt:source.rows[0]?.lastAppliedAt??null,
+          lastErrorCode:source.rows[0]?.lastErrorCode??null,
+          leaseUntil:source.rows[0]?.leaseUntil??null,
+        });
+        return {connected,readOnly:true,scopes:result.rows[0]?.granted_scopes as string[]??[],
+          connectedAt:result.rows[0]?.connected_at as Date??null,health};
       });
     },
   };

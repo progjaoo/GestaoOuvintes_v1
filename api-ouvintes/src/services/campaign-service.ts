@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, gte, ilike, isNull, lte, or, sql, type SQL } from "drizzle-orm";
-import { db } from "../database/client.js";
+import { db, pool } from "../database/client.js";
 import { campaigns, campaignPlacements } from "../database/schema.js";
 import { AppError } from "../lib/errors.js";
 import { normalizeText } from "../lib/normalization.js";
@@ -11,6 +11,7 @@ export async function getPublicCampaign(slug: string) {
   const campaign = await db.query.campaigns.findFirst({
     where: and(
       eq(campaigns.slug, slug),
+      sql`NOT EXISTS(SELECT 1 FROM sweepstake_profile sp WHERE sp.campaign_id=${campaigns.id})`,
       eq(campaigns.status, "active"),
       lte(campaigns.startsAt, now),
       or(isNull(campaigns.endsAt), gt(campaigns.endsAt, now)),
@@ -55,7 +56,7 @@ export async function getPublicPlacementCampaign(placementKey: string) {
     campaign.status === "active" &&
     campaign.startsAt <= now &&
     (!campaign.endsAt || campaign.endsAt > now) &&
-    !campaign.archivedAt;
+    !campaign.archivedAt && !(await pool.query('SELECT 1 FROM sweepstake_profile WHERE campaign_id=$1',[campaign.id])).rowCount;
 
   return {
     placement: placementKey,
@@ -159,7 +160,7 @@ export async function listCampaigns(filters: CampaignListFilters) {
   return db
     .select()
     .from(campaigns)
-    .where(and(...buildCampaignConditions(filters)))
+    .where(and(...buildCampaignConditions(filters),sql`NOT EXISTS(SELECT 1 FROM sweepstake_profile sp WHERE sp.campaign_id=${campaigns.id})`))
     .orderBy(getCampaignOrderBy(filters));
 }
 
@@ -178,6 +179,7 @@ interface CampaignInput {
 }
 
 export async function createCampaign(input: CampaignInput) {
+  if(input.type==='sweepstake')throw new AppError(409,'SWEEPSTAKE_MODULE_REQUIRED','Crie sorteios na area Sorteios.');
   const [campaign] = await db
     .insert(campaigns)
     .values({
@@ -202,56 +204,70 @@ export async function updateCampaign(
   id: string,
   input: Partial<CampaignInput>,
 ) {
-  const current = await db.query.campaigns.findFirst({
-    where: eq(campaigns.id, id),
+  return db.transaction(async tx => {
+    await tx.execute(sql`SELECT id FROM campaign WHERE id=${id} FOR UPDATE`);
+    if((await tx.execute(sql`SELECT 1 FROM sweepstake_profile WHERE campaign_id=${id}`)).rows.length)throw new AppError(409,'SWEEPSTAKE_MANAGED_SEPARATELY','Use a area Sorteios.');
+    const current = await tx.query.campaigns.findFirst({
+      where: eq(campaigns.id, id),
+    });
+
+    if (!current) {
+      throw new AppError(404, "CAMPAIGN_NOT_FOUND", "Campanha nao encontrada.");
+    }
+    if(input.type==='sweepstake'&&current.type!=='sweepstake')throw new AppError(409,'SWEEPSTAKE_MODULE_REQUIRED','Use a area Sorteios.');
+
+    const frozen = await tx.execute(sql`SELECT 1 FROM promotion_entry WHERE campaign_id=${id} LIMIT 1`);
+    const changedRules = (['slug','type','description','privacyNoticeVersion','privacyNoticeUrl','termsUrl'] as const)
+      .some(key => input[key] !== undefined && input[key] !== current[key])
+      || (input.startsAt !== undefined && new Date(input.startsAt).getTime() !== current.startsAt.getTime())
+      || (input.endsAt !== undefined && (input.endsAt ? new Date(input.endsAt).getTime() : null) !== (current.endsAt?.getTime() ?? null));
+    if (frozen.rows.length && changedRules) {
+      throw new AppError(409,'PROMOTION_RULES_FROZEN','Regulamento e periodo congelados apos a primeira inscricao.');
+    }
+
+    const startsAt = input.startsAt ? new Date(input.startsAt) : current.startsAt;
+    const endsAt =
+      input.endsAt === undefined
+        ? current.endsAt
+        : input.endsAt
+          ? new Date(input.endsAt)
+          : null;
+
+    if (endsAt && endsAt <= startsAt) {
+      throw new AppError(
+        400,
+        "INVALID_CAMPAIGN_PERIOD",
+        "A data final deve ser posterior a data inicial.",
+      );
+    }
+
+    const [campaign] = await tx
+      .update(campaigns)
+      .set({
+        ...(input.slug !== undefined && { slug: input.slug }),
+        ...(input.name !== undefined && { name: normalizeText(input.name) }),
+        ...(input.title !== undefined && { title: normalizeText(input.title) }),
+        ...(input.description !== undefined && {
+          description: normalizeText(input.description),
+        }),
+        ...(input.status !== undefined && { status: input.status }),
+        ...(input.type !== undefined && { type: input.type }),
+        ...(input.startsAt !== undefined && { startsAt }),
+        ...(input.endsAt !== undefined && { endsAt }),
+        ...(input.privacyNoticeVersion !== undefined && {
+          privacyNoticeVersion: input.privacyNoticeVersion,
+        }),
+        ...(input.privacyNoticeUrl !== undefined && {
+          privacyNoticeUrl: input.privacyNoticeUrl,
+        }),
+        ...(input.termsUrl !== undefined && { termsUrl: input.termsUrl }),
+        updatedAt: new Date(),
+      })
+      .where(eq(campaigns.id, id))
+      .returning();
+
+    return campaign;
   });
-
-  if (!current) {
-    throw new AppError(404, "CAMPAIGN_NOT_FOUND", "Campanha nao encontrada.");
-  }
-
-  const startsAt = input.startsAt ? new Date(input.startsAt) : current.startsAt;
-  const endsAt =
-    input.endsAt === undefined
-      ? current.endsAt
-      : input.endsAt
-        ? new Date(input.endsAt)
-        : null;
-
-  if (endsAt && endsAt <= startsAt) {
-    throw new AppError(
-      400,
-      "INVALID_CAMPAIGN_PERIOD",
-      "A data final deve ser posterior a data inicial.",
-    );
-  }
-
-  const [campaign] = await db
-    .update(campaigns)
-    .set({
-      ...(input.slug !== undefined && { slug: input.slug }),
-      ...(input.name !== undefined && { name: normalizeText(input.name) }),
-      ...(input.title !== undefined && { title: normalizeText(input.title) }),
-      ...(input.description !== undefined && {
-        description: normalizeText(input.description),
-      }),
-      ...(input.status !== undefined && { status: input.status }),
-      ...(input.type !== undefined && { type: input.type }),
-      ...(input.startsAt !== undefined && { startsAt }),
-      ...(input.endsAt !== undefined && { endsAt }),
-      ...(input.privacyNoticeVersion !== undefined && {
-        privacyNoticeVersion: input.privacyNoticeVersion,
-      }),
-      ...(input.privacyNoticeUrl !== undefined && {
-        privacyNoticeUrl: input.privacyNoticeUrl,
-      }),
-      ...(input.termsUrl !== undefined && { termsUrl: input.termsUrl }),
-      updatedAt: new Date(),
-    })
-    .where(eq(campaigns.id, id))
-    .returning();
-
-  return campaign;
 }
 
 export async function publishCampaignToPlacement(input: {
@@ -259,6 +275,7 @@ export async function publishCampaignToPlacement(input: {
   placementKey: string;
   adminUserId?: string;
 }) {
+  if((await pool.query('SELECT 1 FROM sweepstake_profile WHERE campaign_id=$1',[input.campaignId])).rowCount)throw new AppError(409,'SWEEPSTAKE_MANAGED_SEPARATELY','Use pagina de sorteio no banner.');
   const now = new Date();
   const campaign = await db.query.campaigns.findFirst({
     where: eq(campaigns.id, input.campaignId),

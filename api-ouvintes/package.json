@@ -22,10 +22,12 @@
     "test:integration": "RUN_INTEGRATION_TESTS=true vitest run tests/integration",
     "test:compat:legacy": "sh ./scripts/test-legacy-compat.sh",
     "participants:backfill": "tsx scripts/backfill-campaign-participations.ts",
-    "db:seed:programming": "tsx src/scripts/seed-real-programming.ts"
+    "db:seed:programming": "tsx src/scripts/seed-real-programming.ts",
+    "security:check": "node ../scripts/security-check.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1091.0",
+    "@clerk/backend": "3.39.0",
     "@fastify/cors": "^11.1.0",
     "@fastify/helmet": "^13.0.2",
     "@fastify/jwt": "^10.0.0",
@@ -47,9 +49,17 @@
     "drizzle-kit": "^0.31.7",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
-    "vitest": "^4.0.13"
+    "vitest": "^4.1.12"
   },
   "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5"
+    },
+    "vitest": {
+      "vite": {
+        "esbuild": "0.28.1"
+      }
+    },
     "uuid": "11.1.1"
   }
 }

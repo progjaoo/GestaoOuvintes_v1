@@ -5,6 +5,9 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import { pool } from '../../src/database/client.js';
 import { env } from '../../src/config/env.js';
+import { assertDisposableDatabase } from '../../src/lib/disposable-database.js';
+
+assertDisposableDatabase(process.env.DATABASE_URL ?? '');
 
 const suite = process.env.RUN_PARTICIPATION_TESTS === 'true' ? describe : describe.skip;
 interface Actor { id: string; token: string; sessionId: string }

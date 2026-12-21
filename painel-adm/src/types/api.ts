@@ -234,6 +234,64 @@ export interface ApiErrorPayload {
 }
 
 
+export interface HeaderAdvertisementBase {
+  id: string;
+  title: string;
+  publicationState: "draft" | "active" | "paused" | "archived";
+  displayOrder: number;
+  startsAtLocal: string;
+  endsAtLocal: string | null;
+  displayDurationMs?: number;
+  transitionDurationMs?: number;
+}
+
+export interface HeaderAdvertisementImageContent {
+  contentType: "image";
+  desktop: { assetId: string; width: 2400; height: 96; altText: string; backgroundColor: string };
+  mobile: { assetId: string; width: 780; height: 96; altText: string; backgroundColor: string };
+}
+
+export interface HeaderAdvertisementTextContent {
+  contentType: "text";
+  desktopText: string;
+  mobileText: string | null;
+  backgroundToken: "radio-blue" | "radio-yellow" | "neutral-dark" | "neutral-light";
+  foregroundToken: "radio-blue" | "radio-yellow" | "neutral-dark" | "neutral-light";
+  fontToken: "body" | "display";
+}
+
+export type HeaderAdvertisementContent = HeaderAdvertisementImageContent | HeaderAdvertisementTextContent;
+export type HeaderAdvertisementDraft = HeaderAdvertisementBase & HeaderAdvertisementContent;
+export type HeaderAdvertisementCreateInput = Pick<HeaderAdvertisementBase, "title" | "startsAtLocal" | "endsAtLocal" | "displayDurationMs" | "transitionDurationMs"> & HeaderAdvertisementContent;
+
+export interface HeaderAdvertisementListResponse {
+  items: HeaderAdvertisementDraft[];
+  draftRevision: number;
+  publishedRevision: number | null;
+  publishedDraftRevision: number | null;
+  publishedItemIds: string[];
+}
+
+export interface HeaderAdvertisementSaveResponse {
+  draft: HeaderAdvertisementDraft;
+  draftRevision: number;
+}
+
+export interface HeaderAdvertisementAsset {
+  assetId: string;
+  width: number;
+  height: 96;
+  contentType: "image/webp";
+}
+
+export interface HeaderAdvertisementPublishResponse {
+  revision: number;
+  draftRevision: number;
+  syncStatus: "published" | "pending" | "disabled";
+  itemCount: number;
+  alreadyPublished: boolean;
+}
+
 export interface InstitutionalBannerAsset {
   id: string;
   imageUrl: string;
@@ -247,7 +305,8 @@ export interface InstitutionalBannerAsset {
 export type InstitutionalBannerActionType =
   | "none"
   | "external_url"
-  | "listener_registration_modal";
+  | "listener_registration_modal"
+  | "sweepstake_page";
 
 export interface InstitutionalBanner {
   id: string;
@@ -256,6 +315,9 @@ export interface InstitutionalBanner {
   placementKey: string;
   mediaAssetId: string;
   actionType: InstitutionalBannerActionType;
+  sweepstakeId?: string | null;
+  scrollToEntry?: boolean;
+  publicPath?: string | null;
   destinationUrl: string | null;
   openInNewTab: boolean;
   displayOrder: number;
@@ -276,6 +338,9 @@ export interface InstitutionalBannerInput {
   placementKey: string;
   mediaAssetId: string;
   actionType: InstitutionalBannerActionType;
+  sweepstakeId?: string | null;
+  scrollToEntry?: boolean;
+  publicPath?: string | null;
   destinationUrl: string | null;
   openInNewTab: boolean;
   active: boolean;

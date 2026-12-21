@@ -6,6 +6,7 @@ import { createCalendarPollStaging } from './calendar-poll-staging.js';
 import { createCalendarPollMaterializer } from './calendar-poll-materializer.js';
 import { createGoogleCalendarApi, GoogleCalendarSyncTokenExpired } from './google-calendar-api.js';
 import { calendarEncryptionKey, decryptCalendarSecret, type CalendarOAuthConfig } from './google-calendar-oauth.js';
+import { sanitizeCalendarErrorCode } from './calendar-sync-health.js';
 import type { AuthorizationContext } from './authorization-service.js';
 import type { ProgrammingException, WeeklySlot } from './programming-resolver.js';
 
@@ -143,14 +144,17 @@ export function createCalendarPollSync(db: Pool, oauth: CalendarOAuthConfig, all
           if (!pageToken && !nextSyncToken) throw new AppError(502, 'CALENDAR_CURSOR_MISSING', 'Sincronizacao incompleta: o Google nao retornou cursor final.');
         } while (pageToken);
         const publication = await materialize(ctx, sourceId, CALENDAR_PARSER_REVISION);
-        await staging.finish(ctx, sourceId, claim.token, nextSyncToken!, CALENDAR_PARSER_REVISION);
-        return { scanned, changed, pending, canceled, skippedPast: 0, parserRevisionRescan, publication, reviewRequired: publication.needsReview > 0, readOnly: true };
+        await staging.finish(ctx, sourceId, claim.token, nextSyncToken!, CALENDAR_PARSER_REVISION, publication.failed > 0);
+        return { status: publication.failed > 0 ? 'partial' as const : 'completed' as const,
+          scanned, changed, pending, canceled, skippedPast: 0, parserRevisionRescan, publication,
+          reviewRequired: publication.needsReview > 0, readOnly: true };
       } catch (error) {
         if (error instanceof GoogleCalendarSyncTokenExpired) {
           await staging.restartFullSync(ctx, sourceId, claim.token);
-          return { scanned, changed, pending, canceled, skippedPast: 0, fullSyncRequired: true, readOnly: true };
+          return { status: 'resync_required' as const, scanned, changed, pending, canceled, skippedPast: 0, fullSyncRequired: true as const, readOnly: true };
         }
-        await staging.abort(ctx, sourceId, claim.token).catch(() => undefined);
+        const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'SYNC_FAILED';
+        await staging.abort(ctx, sourceId, claim.token, sanitizeCalendarErrorCode(code)).catch(() => undefined);
         throw error;
       }
     },

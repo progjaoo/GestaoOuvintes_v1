@@ -5,6 +5,7 @@ export const institutionalBannerActionTypes = [
   "none",
   "external_url",
   "listener_registration_modal",
+  "sweepstake_page",
 ] as const;
 
 export type InstitutionalBannerActionType =
@@ -42,6 +43,7 @@ const actionStateSchema = z.discriminatedUnion("actionType", [
     destinationUrl: z.null().optional().default(null),
     openInNewTab: z.boolean().optional().transform(() => false),
   }),
+  z.object({actionType:z.literal('sweepstake_page'),sweepstakeId:z.uuid(),scrollToEntry:z.boolean().default(false),destinationUrl:z.null().optional().default(null),openInNewTab:z.literal(false).default(false)}),
 ]);
 
 function inferLegacyAction(value: unknown) {
@@ -83,6 +85,7 @@ export const createInstitutionalBannerSchema = z.preprocess(
     z.object({ ...commonCreateShape, mediaAssetId: z.uuid() }).extend(
       actionStateSchema.options[2].shape,
     ),
+    z.object({ ...commonCreateShape, mediaAssetId: z.uuid() }).extend(actionStateSchema.options[3].shape),
   ]),
 );
 export const createInstitutionalBannerFromR2ObjectSchema = z.preprocess(
@@ -91,6 +94,7 @@ export const createInstitutionalBannerFromR2ObjectSchema = z.preprocess(
     z.object({ ...commonCreateShape, objectKey }).extend(actionStateSchema.options[0].shape),
     z.object({ ...commonCreateShape, objectKey }).extend(actionStateSchema.options[1].shape),
     z.object({ ...commonCreateShape, objectKey }).extend(actionStateSchema.options[2].shape),
+    z.object({ ...commonCreateShape, objectKey }).extend(actionStateSchema.options[3].shape),
   ]),
 );
 export const updateInstitutionalBannerSchema = z.object({
@@ -99,6 +103,8 @@ export const updateInstitutionalBannerSchema = z.object({
   placementKey: placementKey.optional(),
   mediaAssetId: z.uuid().optional(),
   actionType: z.enum(institutionalBannerActionTypes).optional(),
+  sweepstakeId:z.uuid().nullable().optional(),
+  scrollToEntry:z.boolean().optional(),
   destinationUrl: secureDestinationUrl.nullable().optional(),
   openInNewTab: z.boolean().optional(),
   active: z.boolean().optional(),

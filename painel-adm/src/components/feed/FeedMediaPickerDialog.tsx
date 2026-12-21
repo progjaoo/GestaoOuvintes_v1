@@ -2,8 +2,9 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileImage, Film, ImagePlus, RefreshCw, Upload, X } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/shadcn/alert";
+import { Button } from "@/components/ui/shadcn/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/shadcn/dialog";
 import { FeedMediaGuidance } from "@/components/feed/FeedMediaGuidance";
 import { FeedImageEditor } from "@/components/feed/FeedImageEditor";
 import { api, ApiError } from "@/services/api";
@@ -68,19 +69,13 @@ export function FeedMediaPickerDialog({
   const visible = (assets.data?.items ?? []).filter((asset) => allowedTypes.includes(asset.mediaType));
 
   return (
-    <><Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && upload.isPending) uploadController.current?.abort();
-        if (!next) setEditingFile(null);
-        onOpenChange(next);
-      }}
-      title="Biblioteca de mídia"
-      description={`Escolha uma mídia validada ou envie um novo arquivo: ${allowedTypes.map((type) => labels[type]).join(", ")}.`}
-      className="sm:max-w-5xl"
-      footer={<Button variant="outline" onClick={() => onOpenChange(false)}>Fechar</Button>}
-    >
-      <div className="space-y-5">
+    <><Dialog open={open} onOpenChange={(next) => {
+      if (!next && upload.isPending) uploadController.current?.abort();
+      if (!next) setEditingFile(null);
+      onOpenChange(next);
+    }}><DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+      <DialogHeader className="shrink-0 border-b px-5 py-4 text-left sm:px-6"><DialogTitle>Biblioteca de mídia</DialogTitle><DialogDescription>Escolha uma mídia validada ou envie um arquivo: {allowedTypes.map((type) => labels[type]).join(", ")}.</DialogDescription></DialogHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6"><div className="space-y-5">
         <div className="flex flex-col justify-between gap-3 rounded-lg border border-genesis-border bg-genesis-bg p-4 sm:flex-row sm:items-center">
           <div className="min-w-0">
             <p className="font-semibold text-genesis-text">Adicionar arquivo</p>
@@ -115,13 +110,14 @@ export function FeedMediaPickerDialog({
           <Button variant="outline" size="sm" onClick={() => void assets.refetch()} disabled={assets.isFetching}><RefreshCw size={15} className={assets.isFetching ? "animate-spin" : ""} /> Atualizar</Button>
         </div>
 
-        {assets.isLoading ? <p role="status" className="py-12 text-center text-sm text-genesis-muted">Carregando biblioteca…</p> : assets.isError ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">Não foi possível abrir a biblioteca. Atualize a lista ou verifique sua permissão `feed.media.manage`.</div> : visible.length === 0 ? <div className="rounded-lg border border-dashed border-genesis-border px-5 py-12 text-center"><ImagePlus className="mx-auto text-genesis-muted" /><p className="mt-3 font-semibold text-genesis-text">Nenhuma mídia compatível ainda</p><p className="mt-1 text-sm text-genesis-muted">Envie uma imagem, GIF ou vídeo para começar.</p></div> : (
+        {assets.isLoading ? <p role="status" className="py-12 text-center text-sm text-genesis-muted">Carregando biblioteca…</p> : assets.isError ? <Alert variant="destructive"><AlertTitle>Não foi possível abrir a biblioteca</AlertTitle><AlertDescription>Atualize a lista ou verifique sua permissão de mídia.</AlertDescription></Alert> : visible.length === 0 ? <div className="rounded-lg border border-dashed border-genesis-border px-5 py-12 text-center"><ImagePlus className="mx-auto text-genesis-muted" /><p className="mt-3 font-semibold text-genesis-text">Nenhuma mídia compatível ainda</p><p className="mt-1 text-sm text-genesis-muted">Envie uma imagem, GIF ou vídeo para começar.</p></div> : (
           <div className="grid max-h-[52vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
             {visible.map((asset) => <MediaCard key={asset.id} asset={asset} selectable={selectable} onSelect={selectable ? () => { onSelect(asset); onOpenChange(false); } : undefined} />)}
           </div>
         )}
-      </div>
-    </Dialog>{open && editingFile && <FeedImageEditor file={editingFile} onCancel={() => setEditingFile(null)} onConfirm={(file) => { setEditingFile(null); upload.mutate(file); }} />}</>
+      </div></div>
+      <DialogFooter className="shrink-0 border-t bg-background px-5 py-4 sm:px-6"><Button variant="outline" onClick={() => onOpenChange(false)}>Fechar</Button></DialogFooter>
+    </DialogContent></Dialog>{open && editingFile && <FeedImageEditor file={editingFile} onCancel={() => setEditingFile(null)} onConfirm={(file) => { setEditingFile(null); upload.mutate(file); }} />}</>
   );
 }
 

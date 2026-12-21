@@ -7,18 +7,19 @@ import {
   revokeAdminSession,
 } from './authorization-service.js';
 import { createCalendarPollSync } from './calendar-poll-sync.js';
+import { summarizeCalendarAutomation, type CalendarSourceSyncResult } from './calendar-sync-outcome.js';
 
 const RADIO = 'radio-88';
 const LOCK_NAMESPACE = 881188;
 const LOCK_ID = 13;
 
-export type CalendarAutomationResult = {
-  status: 'completed' | 'already_running' | 'not_connected' | 'operator_ineligible';
-  sources: number;
-  scanned: number;
-  changed: number;
-  failures: number;
+export type CalendarAutomationResult = Omit<ReturnType<typeof summarizeCalendarAutomation>, 'status'> & {
+  status: 'completed' | 'partial' | 'failed' | 'resync_required' | 'already_running' | 'not_connected' | 'operator_ineligible';
 };
+
+function empty(status: 'already_running' | 'not_connected' | 'operator_ineligible'): CalendarAutomationResult {
+  return { status, sources: 0, scanned: 0, changed: 0, applied: 0, pending: 0, needsReview: 0, failures: 0 };
+}
 
 export async function runCalendarPollAutomationOnce(): Promise<CalendarAutomationResult> {
   const lockClient = await pool.connect();
@@ -32,23 +33,23 @@ export async function runCalendarPollAutomationOnce(): Promise<CalendarAutomatio
       [LOCK_NAMESPACE, LOCK_ID],
     );
     lockHeld = lockResult.rows[0]?.locked === true;
-    if (!lockHeld) return { status: 'already_running', sources: 0, scanned: 0, changed: 0, failures: 0 };
+    if (!lockHeld) return empty('already_running');
 
     const connection = await pool.query(
       'SELECT connected_by FROM radio_calendar_oauth_connection WHERE radio_key=$1',
       [RADIO],
     );
-    if (!connection.rowCount) return { status: 'not_connected', sources: 0, scanned: 0, changed: 0, failures: 0 };
+    if (!connection.rowCount) return empty('not_connected');
 
     const connectedUserId = String(connection.rows[0].connected_by ?? '');
-    if (!connectedUserId) return { status: 'not_connected', sources: 0, scanned: 0, changed: 0, failures: 0 };
+    if (!connectedUserId) return empty('not_connected');
 
     automationUserId = connectedUserId;
     automationSession = await createAdminAutomationSession(
       connectedUserId,
       new Date(Date.now() + Math.max(env.GOOGLE_CALENDAR_AUTO_SYNC_INTERVAL_SECONDS * 3, 3600) * 1000),
     );
-    if (!automationSession) return { status: 'operator_ineligible', sources: 0, scanned: 0, changed: 0, failures: 0 };
+    if (!automationSession) return empty('operator_ineligible');
 
     const ctx = await loadAuthorizationContext({
       adminUserId: connectedUserId,
@@ -58,7 +59,7 @@ export async function runCalendarPollAutomationOnce(): Promise<CalendarAutomatio
     });
     if (!ctx || !hasGlobalPermission(ctx, 'calendar_integration.sync')) {
       console.warn('Calendar auto-sync skipped: connected operator is inactive or lacks current sync permission.');
-      return { status: 'operator_ineligible', sources: 0, scanned: 0, changed: 0, failures: 0 };
+      return empty('operator_ineligible');
     }
 
     const sources = await pool.query(
@@ -72,15 +73,14 @@ export async function runCalendarPollAutomationOnce(): Promise<CalendarAutomatio
       encryptionKey: env.GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY!,
     }, env.GOOGLE_CALENDAR_ALLOWED_ID!);
 
-    let scanned = 0;
-    let changed = 0;
+    const results: CalendarSourceSyncResult[] = [];
     let failures = 0;
     for (const row of sources.rows) {
       try {
         const result = await sync.sync(ctx, row.id);
-        scanned += result.scanned;
-        changed += result.changed;
+        results.push(result);
         console.info('Calendar auto-sync completed.', {
+          status: result.status,
           sourceId: row.id,
           scanned: result.scanned,
           changed: result.changed,
@@ -93,7 +93,7 @@ export async function runCalendarPollAutomationOnce(): Promise<CalendarAutomatio
       }
     }
 
-    return { status: 'completed', sources: sources.rowCount ?? 0, scanned, changed, failures };
+    return summarizeCalendarAutomation(results, failures);
   } finally {
     if (automationSession && automationUserId) {
       await revokeAdminSession(automationSession.id, automationUserId).catch(() => undefined);
