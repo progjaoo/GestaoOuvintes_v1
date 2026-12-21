@@ -107,3 +107,33 @@
 - Pela UI autenticada foram publicados: Kit da Rádio 88 (`1d462559-f473-476e-97be-674a9c91b30a`, `http://127.0.0.1:8086/sorteio-demo-local-kit-radio`, aberto); Experiência Musical 88 (`4d9ce9fb-6120-458b-a3cd-82e1138b0c3f`, `http://127.0.0.1:8086/sorteio-demo-local-experiencia-musical`, início 2027-02-01 / upcoming); Café com a 88 (`0bbf8723-04ab-4ba5-a969-d810162fb562`, `http://127.0.0.1:8086/sorteio-demo-local-cafe-com-a-88`, encerrado). BrowserOS confirmou os três cards, capas e estados.
 - Smoke nos containers: catálogo e detalhe das três páginas 200; três imagens WebP 200 com CORP cross-origin; páginas Institucional 200; `sitemap-sorteios.xml` 200 com os três slugs. Consulta por IDs confirmou zero `promotion_entry` e zero `sweepstake_draw`. Kit está aberto e inscrições habilitadas somente na stack local em `127.0.0.1`; nenhuma inscrição fictícia foi criada.
 - API, painel, Institucional, worker e PostgreSQL healthy. Migrations 0039–0041 aplicadas; nenhuma conta/senha/grant novo. Sem Preview, produção, push ou merge.
+
+## 2026-12-21 - Janela operacional do Calendar / consumo Neon
+
+- Branch isolada `codex/calendar-business-hours`, base `7b6e3f9` (deployment de producao conferido); nenhum arquivo dos outros worktrees foi alterado.
+- Cron Vercel limitado a segunda a sexta, 09:15 a 12:30, inclusive, America/Sao_Paulo. Mantida frequencia de cinco minutos: 40 chamadas/dia, 200/semana, antes 2016/semana.
+- Tres expressoes UTC (12:15-12:55, 13:00-14:55, 15:00-15:30), sem sobreposicao. Se a legislacao de fuso mudar, revisar as expressoes UTC; a protecao em runtime usa o fuso IANA.
+- Automacao retorna `outside_window` antes de `pool.connect()` fora da janela, inclusive no timer local. Sincronizacao manual autorizada permanece disponivel.
+- Separacao preservada: sincronizacao cria/atualiza enquetes agendadas; a consulta publica aceita `scheduled` e `published` e aplica `starts_at`/`ends_at`. A abertura nao depende de nova consulta ao Google no minuto de inicio. Mudancas no Google fora da janela serao percebidas na proxima janela ou por sincronizacao manual.
+- Sem mudanca no Google Calendar, sem migracao SQL, sem troca de banco, sem alterar pausas manuais de enquetes.
+- Incidente: Neon `gestao-ouvintes-prod` informou limite mensal 100 CU-horas atingido, uso 109,97 CU-horas e compute suspenso. Esta correcao reduz chamadas futuras; nao restaura a franquia esgotada nem garante sozinha todo o consumo mensal abaixo do limite. Publicacao de grade R2 ainda requer verificacao independente.
+- Deploy nao executado nesta etapa; validacao de producao depende da publicacao desta branch e da liberacao do banco.
+- Validacao local: 43 testes passaram (janela, cron semanal exaustivo, ausencia de conexao fora da janela, resultado de sincronizacao e regressao de enquetes publicas); typecheck e build passaram; `git diff --check` sem erros.
+
+## 2026-12-21 - Preview do hotfix e auditoria de consumo
+
+- Commit enviado: `f4fdac4758455ff3b13cd905048229aa470289f7`, branch `codex/calendar-business-hours`, exatamente seis arquivos de cron, protecao temporal, testes e progresso. Base remota `7b6e3f9` conferida com fetch. Nenhum outro plano integrado.
+- Preview API `eDdUwf27bSkMNv3mwNCGWZnSVX4e`, URL https://gestaoouvintes88fm-50ozivs87-mosaicolabs-4518s-projects.vercel.app: build Ready (17 s), mas smoke `/health` retornou 500. Log confirma configuracao herdada: credenciais Calendar presentes com GOOGLE_CALENDAR_ENABLED=false. Nao e falha do novo cron.
+- Publicacao bloqueada deliberadamente ate smoke de Preview passar. Revisao automatica impediu abrir a edicao de variaveis; nao houve bypass nem alteracao de variaveis. Necessario configurar somente a branch de Preview: manter Calendar/cron desabilitados e sobrescrever como vazias as quatro credenciais opcionais herdadas (CLIENT_ID, CLIENT_SECRET, REDIRECT_URI, TOKEN_ENCRYPTION_KEY), ou fornecer configuracao completa de homologacao aprovada. Nunca copiar credenciais de producao. Depois redeploy Preview e revalidar `/health`, autenticacao do cron e checks.
+
+### Auditoria de economia (propostas, nao incluidas no codigo deste hotfix)
+
+- Meta operacional sugerida: 70 CU-horas/mes, reserva de 30; alertas em 50/70/85, com projecao ate o fim do ciclo. Nao mirar 99/100: autoscaling e uso imprevisto podem suspender antes da equipe reagir. A franquia renova no ciclo mensal do provedor, nao em janela movel de 30 dias.
+- Novo cron em 22 dias uteis: janela continua aproximada de 3h20/dia incluindo espera para suspensao, ~73h20 de compute ativo. A 0,25 CU seriam ~18,3 CU-horas; a 0,5 CU ~36,7; a 2 CU ~146,7. Sao cenarios, nao previsao de consumo: outras consultas e branches podem manter compute ativo fora da janela.
+- Compute de producao observado 0,25 a 2 CU. Avaliar teto 0,5 CU apos teste de carga e latencia, sem reduzir capacidade as cegas. Limitar autoscaling nao libera franquia ja esgotada. Medir tambem branches de preview no mesmo projeto; preferir projeto isolado e desligar computes de teste ociosos com aprovacao, sem excluir dados.
+- `src/routes/public-polls.ts`: GET tem CDN s-maxage=5 e chama `public-poll-service.ts`, que consulta enquete e, se houver resultado, grade/excecoes. Prioridade alta: snapshot publico em R2 para leituras de enquete e ausencia de enquete, preservando inicio/fim, retirada manual imediata e privacidade; votos/identidade seguem transacionais no PostgreSQL. Cache somente em memoria serverless nao garante descanso do banco.
+- `src/config/env.ts`: PUBLIC_CONFIG_READ_MODE default database. Conferir o valor efetivo em producao; usar modo R2 apenas com publicacao validada e mecanismo de atualizacao funcionando. Campanhas/banners publicos nao devem consultar SQL em cada visitante. Nao alterado nesta entrega.
+- `src/database/client.ts`: pool max default 10 por instancia, idle 30s e connection timeout 5s. Avaliar endpoint pooled e limite por instancia, com teste de concorrencia; o limite de conexoes nao e o mesmo que CU-horas e sua reducao isolada nao resolve cron frequente.
+- Programacao ja usa R2; snapshot expira em 30 dias. Projetar renovacao/alerta antes do vencimento e leitura resiliente sem mascarar grade fora de vigencia. Tratar separadamente do limite Neon.
+- Reduzir polling em abas ocultas e consultas de configuracao de formularios, agrupar carregamentos e verificar uptime checks que executem SQL. Polling do player/VOX nao implica uso de Neon por si so.
+- Antes de prometer operacao gratuita: medir pelo menos 7 dias representativos e projetar para 31 dias, incluindo calendario, operacao administrativa, sessoes publicas, votos, sorteios e previews. Nenhuma garantia de disponibilidade permanente em plano gratuito.
