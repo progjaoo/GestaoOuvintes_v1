@@ -27,5 +27,8 @@
     "panelTestsPassed": 409,
     "panelTestsFailed": 42,
     "institutionalLocalBuild": "passed with SSR warnings; hosted release pending"
-  }
+  },
+  "storage": "blocked: inherited Preview R2 credentials return 401; no writes performed",
+  "publicProgrammingStatus": 503,
+  "releaseStatus": "partial; not approved for Designer handoff"
 }
