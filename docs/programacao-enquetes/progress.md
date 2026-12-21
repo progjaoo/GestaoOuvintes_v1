@@ -107,3 +107,15 @@
 - Pela UI autenticada foram publicados: Kit da Rádio 88 (`1d462559-f473-476e-97be-674a9c91b30a`, `http://127.0.0.1:8086/sorteio-demo-local-kit-radio`, aberto); Experiência Musical 88 (`4d9ce9fb-6120-458b-a3cd-82e1138b0c3f`, `http://127.0.0.1:8086/sorteio-demo-local-experiencia-musical`, início 2027-02-01 / upcoming); Café com a 88 (`0bbf8723-04ab-4ba5-a969-d810162fb562`, `http://127.0.0.1:8086/sorteio-demo-local-cafe-com-a-88`, encerrado). BrowserOS confirmou os três cards, capas e estados.
 - Smoke nos containers: catálogo e detalhe das três páginas 200; três imagens WebP 200 com CORP cross-origin; páginas Institucional 200; `sitemap-sorteios.xml` 200 com os três slugs. Consulta por IDs confirmou zero `promotion_entry` e zero `sweepstake_draw`. Kit está aberto e inscrições habilitadas somente na stack local em `127.0.0.1`; nenhuma inscrição fictícia foi criada.
 - API, painel, Institucional, worker e PostgreSQL healthy. Migrations 0039–0041 aplicadas; nenhuma conta/senha/grant novo. Sem Preview, produção, push ou merge.
+
+## 2026-12-21 - Janela operacional do Calendar / consumo Neon
+
+- Branch isolada `codex/calendar-business-hours`, base `7b6e3f9` (deployment de producao conferido); nenhum arquivo dos outros worktrees foi alterado.
+- Cron Vercel limitado a segunda a sexta, 09:15 a 12:30, inclusive, America/Sao_Paulo. Mantida frequencia de cinco minutos: 40 chamadas/dia, 200/semana, antes 2016/semana.
+- Tres expressoes UTC (12:15-12:55, 13:00-14:55, 15:00-15:30), sem sobreposicao. Se a legislacao de fuso mudar, revisar as expressoes UTC; a protecao em runtime usa o fuso IANA.
+- Automacao retorna `outside_window` antes de `pool.connect()` fora da janela, inclusive no timer local. Sincronizacao manual autorizada permanece disponivel.
+- Separacao preservada: sincronizacao cria/atualiza enquetes agendadas; a consulta publica aceita `scheduled` e `published` e aplica `starts_at`/`ends_at`. A abertura nao depende de nova consulta ao Google no minuto de inicio. Mudancas no Google fora da janela serao percebidas na proxima janela ou por sincronizacao manual.
+- Sem mudanca no Google Calendar, sem migracao SQL, sem troca de banco, sem alterar pausas manuais de enquetes.
+- Incidente: Neon `gestao-ouvintes-prod` informou limite mensal 100 CU-horas atingido, uso 109,97 CU-horas e compute suspenso. Esta correcao reduz chamadas futuras; nao restaura a franquia esgotada nem garante sozinha todo o consumo mensal abaixo do limite. Publicacao de grade R2 ainda requer verificacao independente.
+- Deploy nao executado nesta etapa; validacao de producao depende da publicacao desta branch e da liberacao do banco.
+- Validacao local: 43 testes passaram (janela, cron semanal exaustivo, ausencia de conexao fora da janela, resultado de sincronizacao e regressao de enquetes publicas); typecheck e build passaram; `git diff --check` sem erros.

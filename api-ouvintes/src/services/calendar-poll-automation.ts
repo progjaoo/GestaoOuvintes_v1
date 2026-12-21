@@ -1,5 +1,6 @@
 import { env } from '../config/env.js';
 import { pool } from '../database/client.js';
+import { isCalendarAutomationWindow } from './calendar-automation-window.js';
 import {
   createAdminAutomationSession,
   hasGlobalPermission,
@@ -14,14 +15,16 @@ const LOCK_NAMESPACE = 881188;
 const LOCK_ID = 13;
 
 export type CalendarAutomationResult = Omit<ReturnType<typeof summarizeCalendarAutomation>, 'status'> & {
-  status: 'completed' | 'partial' | 'failed' | 'resync_required' | 'already_running' | 'not_connected' | 'operator_ineligible';
+  status: 'completed' | 'partial' | 'failed' | 'resync_required' | 'already_running' | 'not_connected' | 'operator_ineligible' | 'outside_window';
 };
 
-function empty(status: 'already_running' | 'not_connected' | 'operator_ineligible'): CalendarAutomationResult {
+function empty(status: 'already_running' | 'not_connected' | 'operator_ineligible' | 'outside_window'): CalendarAutomationResult {
   return { status, sources: 0, scanned: 0, changed: 0, applied: 0, pending: 0, needsReview: 0, failures: 0 };
 }
 
 export async function runCalendarPollAutomationOnce(): Promise<CalendarAutomationResult> {
+  // Reject out-of-window automatic calls before acquiring a database connection.
+  if (!isCalendarAutomationWindow()) return empty('outside_window');
   const lockClient = await pool.connect();
   let lockHeld = false;
   let automationSession: { id: string; authz_version: number } | null = null;
